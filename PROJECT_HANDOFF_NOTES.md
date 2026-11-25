@@ -1961,15 +1961,17 @@ kar do + SQL do; (3) batao ye automatic hota hai ya nahi (pehle user ne manually
 
 ### A. FILE 1 - `ADMIN_USERS_CREATE_SQL_NOTES.sql` (repo root, IDEMPOTENT)
 - Superadmin (UserName='Superadmin') ka password reset -> `P@ssword4321` (sirf password/active/access, role as-is).
-- 4 Admin users upsert (`Roletype='Admin'`, `Access=1`, `IsActive=1`, `IsDelete=0`):
+- 5 Admin users upsert (`Roletype='Admin'`, `Access=1`, `IsActive=1`, `IsDelete=0`):
   * saurabhsati@satnamglobal.in  / SaurabhSati@123
   * harshpathak@satnamglobal.in  / HarshPathak@584
+  * yashpathak@satnamglobal.in   / YashPathak@123   (FullName 'Yash Pathak', local UserID 621)
   * msbhardwaj510@gmail.com      / MSBhardwaj@874
   * sushil.kumar@satnamglobal.in / Sushil@1986
 - Password `varbinary` hex values app ke `CryptoUtility` (TripleDES CBC, key = bytes 1..24, IV = 65,110,68,26,69,178,200,219, PKCS7) se banayi gayi hain -> local par purane hashes decrypt karke method verify kiya.
 - `@SetRole` toggle (default 1): **DHYAN DO** - local pe saurabhsati/harshpathak/msbhardwaj pehle se Superadmin the; script `@SetRole=1` se unhe Admin bana degi. Superadmin hi rakhna ho to `@SetRole=0` kar do (sirf password/access set hoga).
 - File me verify + rollback sections bhi hain.
-- LOCAL VERIFY (API `POST /api/Account/Login`, `DeviceType:"web"`): Superadmin/P@ssword4321, sushil.kumar@satnamglobal.in/Sushil@1986 (naya UserID 620), harshpathak/HarshPathak@584 - teeno `Login Successfully`.
+- LOCAL VERIFY (API `POST /api/Account/Login`, `DeviceType:"web"`): Superadmin/P@ssword4321, sushil.kumar@satnamglobal.in/Sushil@1986 (naya UserID 620), harshpathak/HarshPathak@584, yashpathak@satnamglobal.in/YashPathak@123 (naya UserID 621, role Admin, access 1) - sab `Login Successfully`.
+- Yash Pathak baad me add hua (user request) - script dobara chalane par idempotent hai: purane users ka sirf password/active/access refresh hota hai, duplicate insert nahi hota.
 
 ### B. FILE 2 - `NSC_MARK_INSTALLED_SQL_NOTES.sql` (repo root, IDEMPOTENT)
 - `@NewMeterSrNo = 'MZ1038512'`. Matching: `ConsumerNewMeterDetails.ConsumerId = NewServiceConnectionRequest.AccountId`.

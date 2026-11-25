@@ -3,9 +3,10 @@
    ---------------------------------------------------------------------
    Kya karta hai:
      1) Superadmin ka password reset -> P@ssword4321
-     2) 4 Admin users banao / update karo:
+     2) 5 Admin users banao / update karo:
           - saurabhsati@satnamglobal.in  / SaurabhSati@123
           - harshpathak@satnamglobal.in  / HarshPathak@584
+          - yashpathak@satnamglobal.in   / YashPathak@123
           - msbhardwaj510@gmail.com      / MSBhardwaj@874
           - sushil.kumar@satnamglobal.in / Sushil@1986
    ---------------------------------------------------------------------
@@ -56,6 +57,8 @@ INSERT INTO @U (UserName, Email, FullName, Roletype, Pw) VALUES
   'Admin', 0xF6BDF26EBAE9EC612FFDD2BDCE6BA771),   -- SaurabhSati@123
  ('harshpathak@satnamglobal.in', 'harshpathak@satnamglobal.in', 'Harsh Pathak',
   'Admin', 0x7778DBAD8F90BCCEC515EF0936E33CEE),   -- HarshPathak@584
+ ('yashpathak@satnamglobal.in', 'yashpathak@satnamglobal.in', 'Yash Pathak',
+  'Admin', 0x2081EB143EA9384A7D9A5C9F09420FE9),   -- YashPathak@123
  ('msbhardwaj510@gmail.com', 'msbhardwaj510@gmail.com', 'M S Bhardwaj',
   'Admin', 0x2AA9D0F74F60BC9690626839DD5E69C5),   -- MSBhardwaj@874
  ('sushil.kumar@satnamglobal.in', 'sushil.kumar@satnamglobal.in', 'Sushil Kumar',
@@ -91,7 +94,8 @@ SELECT UserID, UserName, Email, Roletype, Access, IsActive, IsDelete,
        DATEDIFF(SECOND, ISNULL(Updated, Created), GETDATE()) AS AgeSeconds
   FROM dbo.Users
  WHERE UserName IN ('Superadmin', 'saurabhsati@satnamglobal.in',
-                    'harshpathak@satnamglobal.in', 'msbhardwaj510@gmail.com',
+                    'harshpathak@satnamglobal.in', 'yashpathak@satnamglobal.in',
+                    'msbhardwaj510@gmail.com',
                     'sushil.kumar@satnamglobal.in')
  ORDER BY UserID;
 GO
@@ -100,5 +104,6 @@ GO
    ROLLBACK (zarurat pade to) - sirf role wapas Superadmin karna ho:
    UPDATE dbo.Users SET Roletype = 'Superadmin'
     WHERE UserName IN ('saurabhsati@satnamglobal.in','harshpathak@satnamglobal.in',
-                       'msbhardwaj510@gmail.com','sushil.kumar@satnamglobal.in');
+                       'yashpathak@satnamglobal.in','msbhardwaj510@gmail.com',
+                       'sushil.kumar@satnamglobal.in');
    ===================================================================== */
