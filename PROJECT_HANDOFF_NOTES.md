@@ -1,4 +1,17 @@
 # REPLACEMENT METER - PROJECT STATUS (Handoff Notes)
+
+## PROJECT PATHS (LOCAL DEV) - har session me yahi use karo, dobara mat pucho
+- BACKEND / API (ye repo): `D:\WFM software\working\FINAL\New folder\StoreApi-main` (project `SmartMeterAdmin/SmartMeterAdmin.csproj`)
+- UI (ANGULAR): `D:\WFM software\StoreUI`  (root me `package.json` + `angular.json`; dev env file = `src/src/environments/environment.ts`; build output `dist/SmartMeterInstallation/`)
+  - NOTE: purane notes ka `D:/UI/StoreUI` path ab valid NAHI hai. sahi path yahi hai.
+- LOCAL API RUN: `cd SmartMeterAdmin && ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile --urls "http://localhost:5102"` -> swagger `http://localhost:5102/swagger`, Hangfire `http://localhost:5102/smartmeter/job-dashboard` (Superadmin / P@ssword123)
+- LOCAL UI RUN: `cd "D:/WFM software/StoreUI" && npm start` (ng serve, default `http://localhost:4200`; API ki CORS allow list me 4200 hai)
+- LOCAL UI ENV (dev): `apiUrl: http://localhost:5102/api`, `imageUrl` + `meterPhotoUrl: http://localhost:5102` (environment.prod.ts ko chhedna nahi - production URL wahi rahega)
+- LOCAL DB: `Server=localhost;Database=StoreDB;User Id=sushil;Password=Sushil@123` (API `appsettings.json` -> `DevConnection`)
+# Last updated: 25-Nov-2026 - ADMIN USERS + SUPERADMIN PASSWORD RESET + NSC ROW MANUALLY INSTALLED MARK: 2 nayi SQL files ready (`ADMIN_USERS_CREATE_SQL_NOTES.sql`, `NSC_MARK_INSTALLED_SQL_NOTES.sql`), LOCAL pe run + verify ho chuki hain, PROD RUN USER karega (neeche Session 25-Nov). IMPORTANT FACT: NSC install status **automatic update NAHI** hota.
+# Last updated: 24-Nov-2026 - NEW SERVICE CONNECTION AUTO SYNC **PROD DONE + VERIFIED**: Hangfire recurring job `NSC-SyncFromWfm` (cron `0 */12 * * *` UTC = 05:30/17:30 IST) + startup pe ek immediate run; prod failure ka root cause WFM URL tha (IIS se `hesapi.mizopower.com:6011` blocked) -> `WfmUrl` ab `http://localhost:6005/api/wfm/getMeterReplacementData`; prod pe Sync 200 ("0 new, 1 updated") aur List me 1 row. **DB change NAHI**. PENDING: `StoreService.cs` ka doosra 6011 URL (`getnsc/accountId`) — wo alag endpoint hai, prod pe wahi network error dega. Neeche Session 24-Nov.
+# Last updated: 23-Nov-2026 - NEW SERVICE CONNECTION: export KWH+KVAH readings save, kisi bhi survey table me meter detail nahi (ExistingReturnMeter/CSM.MeterNo+MeterType/SRM.MeterNo+MeterType NULL), install form checkbox-click modal popup + scroll. SQL+API+UI local done, build 0 errors. USER NE AAJ PROD DEPLOY NAHI KIYA — KAL KAREGA, poora checklist Session [M] me (SQL -> API -> UI + test).
+# Last updated: 21-Nov-2026 - NEW SERVICE CONNECTION: WFM bulk API (getMeterReplacementData) + naya staging table + install-status column + single install API (6 tables ek transaction me) + web page ka PLAN LIKH DIYA. CODE/DB ME ABHI KUCH CHANGE NAHI KIYA (user ne "pahle kuch change nahi karna" bola tha). Neeche Session 21-Nov.
 # Last updated: 17-Nov-2026 - USER CONFIRM: PROD DEPLOY HO GAYA - (2) Consumer IsReplacementMeter SQL+backend, (3) DT->DTC shift full run, (4) Audit Access PROD UI dist copy - TEENO DONE. BAKI: (1) DT Excel fix SQL (Session 30-Oct) + (5) purane 30-Sep SQL scripts (ADMIN_FULL_ACCESS / USER_MANAGE_TEMPLATE / ADMIN_USER_UI_FIX) - DONO BAAD ME KARENGE.
 # Last updated: 30-Oct-2026 - DT EXCEL IMPORT FIX: TempDTSurvey +5 columns + SYNCDTSURVEY proc (Msg 213 + ColumnMapping crash) - SQL ONLY, LOCAL E2E PASS, PROD PENDING (neeche Session 30-Oct)
 # Last updated: 23-Oct-2026 - CONSUMER EXCEL UPLOAD: IsReplacementMeter column add - DB (TempConsumerNewMeter + SYNCCONSUMERNEWMETER proc) + C# (mapping + BulkCopy optional-column guard) - LOCAL E2E TEST PASS, PROD DEPLOY PENDING (neeche Session 23-Oct)
@@ -1321,3 +1334,661 @@ Sab code + SQL complete aur local pe E2E tested. Production pe kuch bhi run NAHI
 - Naye proc params END me + NULL default - purane positional callers break nahi honge
 - Bulk me meter type (DT/DTC/Feeder) auto-detect - user alag-alag file nahi bharega
 - Sample Excel API se generate hota hai (static file nahi) - dev+prod dono me chalega
+
+## ============================================================ SESSION 21-Nov: NEW SERVICE CONNECTION - WFM BULK API + INSTALL FLOW (PLAN ONLY - KOI CHANGE NAHI KIYA) ============================================================
+
+USER REQUIREMENT (21-Nov, Hinglish): New service connection ke liye ek naya API + web page chahiye.
+Aaj data alag-alag API/Excel se 6 tables me jaata hai, user chahta hai ek hi jagah se control:
+  [SurveyRecivedConsumer], [SurveyRecivedData], [SurveyRecivedMeter],
+  [ConsumerSurvey], [ConsumerSurveyMeter], [ConsumerNewMeterDetails]
+Pehla step: WFM bulk API se data laakar EK NAYI TABLE me insert karo. Us table me ek column
+ho jo installation hone par "installed" mention kare. API + page dono naye, code abhi nahi chheda.
+
+### CHECK JO MAINE KIYA (read-only, 21-Nov)
+1. WFM endpoint LIVE call kiya (curl, 200 OK):
+   POST https://hesapi.mizopower.com:6011/api/wfm/getMeterReplacementData
+   Basic auth TVpSOm16ckAxMjM= = MZR:mzr@123 (project ke StoreService me bhi yahi creds hain)
+   Body: {"levelName":"All","levelValue":""}
+   RESPONSE SHAPE (IMPORTANT - normal array NAHI hai):
+     { "result": true,
+       "data": [ { "1": [29 column headers...], "2": [ ...first row values... ] } ],
+       "message": "Meter Replacement retrieved successfully" }
+   - Har data object me "1" = header array, "2"+ = data rows (numbered keys).
+   - Abhi levelName=All pe sirf 1 row aayi (875 bytes total response).
+   - 29 columns: Meter Replacement Transaction ID, Billing Initiated Replacement ID, Request ID,
+     Account ID, Old Meter Srno, New Meter Srno, Meter Type, Meter Make, Meter Install Date,
+     Latitude, Longitude, Old Meter Type, Old Meter Make, Replace Reason, Replacement Code,
+     Consumer Name, Consumer Address, District, Zone, Circle Wise, Division, Subdivision,
+     Substation, Substation Code, DT Feeder, DT Feeder Code, DT Name, DT Code, Created At.
+   - SAMPLE ROW me New Meter Srno = "", Meter Install Date = null, Latitude/Longitude = "";
+     matlab yeh WFM-side request data hai, install data WFM se nahi aa raha.
+   - NOTE: endpoint ka naam meter-replacement hai, par user ise new-service-connection ke naam se
+     chalana chahta hai. Table/namespace user ki terminology (NewServiceConnection) me rakhenge,
+     par source data replacement-request wala hi rahega.
+2. Existing single-account WFM call already hai:
+   StoreService.GetMeterReplacementDataDynamicAsync -> POST /api/wfm/getnsc/accountId
+   StoreController.FetchAndSaveMeterReplacementAccount -> sirf 3 procs chalate hain:
+   INSERT_SURVEY_RECEIVED_METER / _DATA / _CONSUMER (RecivedFrom='HES_API').
+   ConsumerSurvey / ConsumerSurveyMeter / ConsumerNewMeterDetails isme NAHI bharte - yahi
+   user ki "alag alag API" wali pain hai.
+3. Current 6-table flow (DB procs verified):
+   - Excel survey -> TempConsumerSurvey -> SYNCCONSUMERSURVEY (INSERT-only, SurveyRecived*;
+     sirf partial columns, ConsumerSurvey/ConsumerSurveyMeter ko touch NAHI karta)
+   - Alag merged Excel -> TempSurveyAllTable -> ImportConsumerSurveyMerged ->
+     ConsumerSurvey + ConsumerSurveyMeter (NOT EXISTS on ConsumerId)
+   - Install Excel -> TempConsumerNewMeter -> SYNCCONSUMERNEWMETER -> ConsumerNewMeterDetails
+     (+ ProductionMeter, temp truncate). ConsumerNewMeterDetails me DateOfInstallation,
+     HesSend, Remark, IsReplacementMeter columns pehle se hain.
+4. Local DB (StoreDB) counts: SurveyRecivedConsumer/Data/Meter = 306474 each,
+   ConsumerSurvey = 91687, ConsumerSurveyMeter = 91671, ConsumerNewMeterDetails = 90305.
+   ServiceRequest table exist karti hai par 0 rows aur columns unrelated (RequestType/To/Response)
+   - ise reuse NAHI karenge, naya table banega.
+5. WFM data me survey ke mandatory fields nahi aate: Latitude/Longitude blank, TarrifName,
+   SanctionLoad, Mobile, Identity, Meter readings, photos kuch nahi. Isliye bulked WFM data se
+   seedha saari 6 tables nahi bhar sakte - user/installer input ya existing survey screen se
+   fill karna padega. Plan isi constraint ke hisaab se hai.
+
+### PROPOSED DESIGN (plan - approval ke baad implement)
+
+[A] NAYA TABLE: dbo.NewServiceConnectionRequest
+  - Id INT IDENTITY PK
+  - WfmTransactionId VARCHAR(100) NULL (unique index; "Meter Replacement Transaction ID")
+  - WfmRequestId VARCHAR(50), BillingReplacementId VARCHAR(100), AccountId VARCHAR(50)
+  - OldMeterSrNo / NewMeterSrNo VARCHAR(50), MeterType VARCHAR(100), MeterMake VARCHAR(100)
+  - MeterInstallDate DATETIME NULL (WFM se aaye to), OldMeterType/Make VARCHAR(100)
+  - ReplaceReason / ReplacementCode VARCHAR(100)
+  - ConsumerName VARCHAR(255), ConsumerAddress VARCHAR(500), District/Zone/CircleWise/
+    Division/Subdivision/Substation/SubstationCode/DTFeeder/DTFeederCode/DTName/DTCode
+    VARCHAR(255) - WFM columns ke 1:1 map
+  - Latitude / Longitude VARCHAR(50), WfmCreatedAt DATETIME
+  - RawJson NVARCHAR(MAX) (future-proof; WFM response snapshot)
+  - SyncedAt DATETIME NOT NULL (last time API se aaya)
+  - IsInstalled BIT NOT NULL DEFAULT 0   <-- user ka "install hone par mention" column
+  - InstalledAt DATETIME NULL, InstalledBy INT NULL, InstallRemarks VARCHAR(500)
+  - Status VARCHAR(30) NOT NULL DEFAULT 'PENDING'  (PENDING / INSTALLED / FAILED)
+  - CreatedAt DATETIME DEFAULT GETDATE(), UpdatedAt DATETIME NULL
+  - Indexes: unique WfmTransactionId (filtered), nonclustered AccountId, Status
+  - IMPORTANT: sync UPSERT sirf WFM columns update kare, IsInstalled/InstalledAt/InstalledBy/
+    Status ko kabhi overwrite na kare (warna dobara sync pe installed row PENDING ho jayegi).
+
+[B] NAYE APIS (naya NewServiceConnectionController + Service layer; StoreController na phulaye)
+  1) POST /api/NewServiceConnection/SyncFromWfm  [body optional: levelName/levelValue]
+     - WFM getMeterReplacementData call (Basic MZR:mzr@123, creds appsettings/HesUiConfig se,
+       fallback built-in - StoreService ke existing pattern jaisa)
+     - Columnar response parse: "1" = headers, baaki keys = rows (header-name -> value map)
+     - Ek SQL proc SYNC_NEW_SERVICE_CONNECTION (JSON/TVP input) se set-based UPSERT
+     - Return: { fetched, inserted, updated, skipped, errors[] }
+     - Auth: existing JWT [Authorize] + role check (Superadmin/Admin - baaki APIs jaisa)
+  2) POST /api/NewServiceConnection/GetList  [AgGridTable: search/from/to/page]
+     - Grid ke liye paged list (Status/IsInstalled filter included)
+  3) GET /api/NewServiceConnection/Details?accountId=  (ya ?id=)
+     - Row + linked ConsumerNewMeterDetails / ConsumerSurvey data (jo mila ho)
+  4) POST /api/NewServiceConnection/Install  (multipart/form-data, photos ke liye)
+     - Ek hi transaction me 6 tables + status update (neeche [C])
+     - Success par NewServiceConnectionRequest.IsInstalled=1, Status='INSTALLED',
+       InstalledAt=GETDATE(), InstalledBy=token user
+  5) Optional: GET /api/NewServiceConnection/FetchLive?accountId= (WFM se refresh, DB save nahi)
+
+[C] EK "INSTALL" PROC (single transaction) - dbo.SAVE_NEW_SERVICE_CONNECTION_INSTALL
+  SET XACT_ABORT ON + TRY/TRAN/CATCH/ROLLBACK/THROW (DT fix wala pattern)
+  Inputs: AccountId, NewConsumerId, survey/customer fields, meter fields, install fields.
+  Steps (idempotent, ConsumerId/AccountId key):
+    1. SurveyRecivedData   - UPSERT on ConsumerId (Latitude/Longitude/NewConsumerId, RecivedFrom)
+    2. SurveyRecivedConsumer - UPSERT on ConsumerId (zone/circle/division/.../address/district)
+    3. SurveyRecivedMeter  - UPSERT on ConsumerId (tariff/load/meter make/no/type/readings/photos)
+    4. ConsumerSurvey      - UPSERT on ConsumerId (survey fields + NewConsumerId)
+    5. ConsumerSurveyMeter - UPSERT on ConsumerId (tariff/load/meter fields + readings)
+    6. ConsumerNewMeterDetails - INSERT/UPDATE on ConsumerId+NewConsumerId (NewSmartMeterSrNo,
+       BookNoOrSlipNo, DateOfInstallation, readings, photos, UserID, HesSend=NULL/PENDING)
+    7. UPDATE NewServiceConnectionRequest SET IsInstalled=1, Status='INSTALLED', InstalledAt,
+       InstalledBy, NewMeterSrNo (agar form me diya), InstallRemarks
+  - Existing individual procs (INSERT_SURVEY_RECEIVED_*, SYNCCONSUMERNEWMETER) reuse ka option hai,
+    par unme UPSERT/transaction nahi hai - isliye ek wrapper proc safer hai. Purane procs untouched.
+  - SQL PEHLE deploy hoga, phir backend, phir UI (purane flows ko asar nahi).
+
+[D] WEB PAGE (Angular, StoreUI)
+  - Naya module: Views/MDM/new-service-connection (list + install form), menu entry
+    "New Service Connection" (role ke hisaab se)
+  - List grid: Request ID, Account ID, Consumer Name, Zone/Division, Meter Type, WFM Created At,
+    Status badge (PENDING/INSTALLED), IsInstalled, Actions (View / Install)
+  - Header: "Sync from WFM" button -> SyncFromWfm API -> summary toast -> refresh
+  - Filters: search (AccountId/Name/RequestId), status, date range, pagination
+  - Install form (prefilled from WFM row): consumer + survey fields jo WFM me nahi hain
+    (mobile, identity, tariff, sanction load, lat/long, DT/feeder), new meter sr no, install date,
+    readings, photos -> submit Install API -> row INSTALLED dikhne lage
+  - Installed rows pe Install button disable/hide; View read-only.
+
+### PHASES (jab user approve kare)
+  Phase 1 (SQL only): NewServiceConnectionRequest table + indexes + SYNC proc + verify queries.
+  Phase 2 (backend): WFM bulk fetch/parse + Sync/List/Details APIs. Local curl test.
+  Phase 3 (SQL + backend): SAVE_NEW_SERVICE_CONNECTION_INSTALL proc + Install API; local E2E
+    (sync -> install -> 6 tables + status verify -> dobara sync pe status safe).
+  Phase 4 (UI): page + menu + API wiring; local build/serve verify.
+  Phase 5: PROD deploy order - SQL -> backend publish (DONETAPI, appsettings skip) -> UI dist copy.
+
+### OPEN POINTS / CONFIRM KARNA
+  1. Table ka final naam: NewServiceConnectionRequest theek hai ya kuch aur?
+  2. WFM filter: page pe levelName (Zone/Circle/Division) select chahiye ya hamesha "All"?
+  3. Install form me kaunse fields mandatory hain (existing SaveSurveyDetails ki tarah
+     lat/long/zone/circle/division/subdivision/substation/DT/sanction load mandatory kar dein)?
+  4. Sync schedule: manual button hi kaafi hai ya Hangfire recurring job bhi chahiye?
+  5. WFM se aane wali row ka WfmTransactionId blank ho to dedupe key kya - RequestId+AccountId?
+  6. "Install hone par mention" - sirf Status/IsInstalled column ya ConsumerNewMeterDetails.HesSend
+     bhi PENDING set karna hai (HES push flow ke liye)?
+
+### [E] "new service connection" FOLDER KE 3 EXCEL - COLUMN MAPPING (21-Nov, read-only check)
+Folder me 3 sample files hain (sirf headers + 1 sample row, real bulk data nahi):
+  1. utility161_part(16-10-2026)1.xlsx  - 25 cols, legacy utility/account master snapshot
+  2. Survey_(16-10-2026)12.xlsx        - 27 cols, survey data (TarrifName/SanctionLoad/DateOfSurvey ke saath)
+  3. ConsumerNewMeterDataExcel12.xlsx  - 13 cols (11 real), sirf header row hai, install data
+JOIN KEY: ConsumerId = account number (utility ka ConsumerAccountno). ConsumerNewMeterDetails me
+bhi ConsumerId = account no aur NewConsumerId alag. IMPORTANT: survey Excel me ConsumerId column
+NAHI hai, sirf NewConsumerId (2 baar: col0 aur col24). Sample me account no == new consumer id
+(1000083371), par assume nahi karenge - WFM AccountId se match karke ConsumerId bharenge.
+
+[E1] utility Excel -> SurveyRecivedConsumer / SurveyRecivedData / SurveyRecivedMeter
+  ConsumerAccountno -> ConsumerId (all 3 tables)
+  Zone -> Zone | Circle -> CircleWise | Division -> Division | Subdivision -> Subdivision
+  33/11kvSubstationname -> Substation | 33/11kvSubstationcode -> SubstationCode
+  11KVFeedername -> DTFeeder | 11KVFeedercode -> DTFeederCode
+  11/0#440KVSubstation/DTRName -> DTName | 11/0#44KVSubstation/DTRCode -> DTCode
+  ConsumerName -> ConsumerName | ConsumerResponse -> ConsumerResponse
+  Father/Husband/ProprietorNameetc -> ConsumerRelativeName
+  ConsumerIDType -> IdentityType | ConsumerIDCardNo -> AadharNo
+  Consumermobilenumber -> ConsumerMobileNo | Address -> ConsumerAddress
+  CorrectConsumerAddress -> CorrectConsumerAddress | DistrictName -> District
+  TarrifName -> SurveyRecivedMeter.TarrifName | Sanctionload(INKW) -> SanctionLoad ("425.000 KVA"
+    jaise string aate hain, parse karke store karna padega)
+  Latitude/Longitude -> SurveyRecivedData.Latitude/Longitude
+  NewConsumerId -> SurveyRecivedData.NewConsumerId (+ConsumerSurvey.NewConsumerId)
+  RecivedFrom = 'WFM' / 'EXCEL' (constant hum set karenge)
+  SurveyRecivedConsumer ke ZoneCode/CircleCode/DivisionCode/SubdivisionCode: kisi bhi Excel me
+    source NAHI hai -> NULL (master lookup baad me).
+
+[E2] Survey Excel -> ConsumerSurvey + ConsumerSurveyMeter (TempSurveyAllTable se 1:1 match)
+  NewConsumerId(col0) -> ConsumerId? NAHI - ConsumerId WFM AccountId se, NewConsumerId = col0
+  Latitude, Longitude, DateOfSurvey, Zone, Circle -> CircleWise, Division, Subdivision,
+  Substation, SubstationCode, DTFeeder, DTFeederCode, DTName, DTCode, ConsumerName,
+  ConsumerResponse, ConsumerRelativeName, IdentityType, AadharNo, ConsumerMobileNo,
+  ConsumerAddress, CorrectConsumerAddress, District -> ConsumerSurvey (same names)
+  SurveyAgency -> ConsumerSurvey.SurveyAgency | TarrifName -> ConsumerSurveyMeter.TarrifName
+  SanctionLoad -> ConsumerSurveyMeter.SanctionLoad
+  ConsumerSurvey.Latitude/Longitude NOT NULL hain -> survey/utility/install form me compulsory.
+  ConsumerSurvey.CreatedDate = GETDATE(), UserId = logged-in user.
+  NOTE: survey Excel me legacy meter fields nahi (MeterMake/MeterNo/MeterType/MeterReading/
+  MeterBoxStatus/GPRS etc.) - new connection me old meter hota hi nahi, isliye NULL/NA chalega.
+
+[E3] Install Excel -> ConsumerNewMeterDetails (+ ConsumerSurveyMeter)
+  ConsumerId -> ConsumerId | NewConsumerId -> NewConsumerId
+  NewSmartMeterSrNo -> NewSmartMeterSrNo (blank ho to row skip - existing proc ka rule)
+  DateOfInstallation -> DateOfInstallation (TRY_CONVERT style 103)
+  InitialReadingKwh -> InitialReadingKwh (NOT NULL) | InitialReadingKvah -> InitialReadingKvah (NOT NULL)
+  NewMeterPhoto -> NewMeterPhoto | MeterPhotoWithConsumer -> MeterPhotoWithConsumer
+  MeterType -> ConsumerNewMeterDetails me MeterType column NAHI hai -> ConsumerSurveyMeter.MeterType
+  InitialReadingKwh/Kvah -> ConsumerSurveyMeter.NewSmartMeterKWH/KVAH bhi (decimal)
+  InstallerName / InstallerMobileNo -> ConsumerNewMeterDetails me column NAHI (TempConsumerNewMeter
+    me hai par insert proc use nahi karta). Option: 2 naye columns add karo, ya UserID/Remark me
+    daalo, ya chhod do. => user se confirm karna hai (OPEN POINT 7).
+  BookNoOrSlipNo/old meter readings/ExistingReturnMeter -> new connection me NA (old meter nahi)
+  IsReplacementMeter = '0' (new connection) | HesSend = NULL ya 'PENDING' (OPEN POINT 6)
+
+[E4] Ek line me source-of-truth
+  WFM API   -> account id, consumer name, address, district, zone/circle/division/subdivision/
+               substation/DT feeder + codes, request id/transaction id, created at (master row)
+  utility   -> tariff, sanction load, lat/long, identity, mobile, reverify address (fallback master)
+  survey    -> DateOfSurvey, SurveyAgency, corrected address/consumer response (survey ke baad)
+  install   -> new meter sr no, install date, initial readings, photos, meter type
+  form/manual -> jo kahin se na mile (installer name/mobile, remarks, missing mandatory fields)
+
+### [F] USER CONFIRMATIONS (21-Nov, final review round) + NAYE FINDINGS
+USER NE CONFIRM KIYA:
+  1. ConsumerAccountno = NewConsumerId = ConsumerId - teeno SAME hain. Matlab ek hi key se
+     saari 6 tables join/insert ho sakti hain (koi alag mapping nahi chahiye).
+  2. SURVEY DATE = INSTALLATION DATE rakhna hai (dono ek hi value).
+  3. ConsumerAddress = CorrectConsumerAddress = Address = CorrectConsumerAddress - sab same,
+     koi conflict/preference logic nahi chahiye. Jo mile wahi dono columns me daal do.
+  4. SanctionLoad "425.000 KVA" jaise string ko AS-IS rakhna hai (numeric parse NAHI),
+     kyunki abhi bhi varchar me aise hi store hota hai.
+  5. InstallerName / InstallerMobileNo ke liye naye columns NAHI add karne - existing
+     /api/Survey/SaveSurveyDetails aur /api/Meter/SaveConsumerNewMeterDetails wale procs
+     in dono fields ko store hi nahi karte (sirf UserID). Behaviour same rahega.
+
+EXISTING SAVE PROCS KA REVIEW (dbo.SaveSurveyDetails / dbo.SaveConsumerNewMeterDetails):
+  A. dbo.SaveSurveyDetails (INSERT): ConsumerSurvey + ConsumerSurveyMeter dono me insert karta hai.
+     * DateOfSurvey SET NAHI karta (NULL rehta hai aaj) -> hum DateOfSurvey = install date set karenge.
+     * NewConsumerId @NewConsumerId variable se aata hai jo SurveyRecivedData se lookup hota hai
+       (ConsumerId ya NewConsumerId = @ConsumerId). SurveyRecivedData row pehle se na ho to
+       ConsumerSurvey.NewConsumerId NULL chala jaata hai => hamare proc me ORDER matter karta hai
+       (SurveyRecivedData sabse pehle).
+     * "CONSUMER ALREADY SURVEYED" par return (INSERT-only, no update).
+     * BUG mila: UPDATE branch me `@MeterPhotoUrlKVAH = CASE ...` likha hai (column nahi, variable
+       assign ho raha hai) -> MeterPhotoUrlKVAH kabhi update nahi hota. Purane flow ko chhed nahi
+       rahe, bas note kar rahe hain.
+  B. dbo.SaveConsumerNewMeterDetails (INSERT):
+     * DATEOFINSTALLATION = GETDATE() HARDCODED hai (posted date ignore hota hai).
+     * Remark = 'PENDING' hardcoded; HesSend koi value set nahi hoti (NULL).
+     * IsReplacementMeter @OldMeterStatusAtInstallation se: 'Meter Ok'/'Faulty' -> 1,
+       'New Connection' -> 4, else 1. => new connection ke liye 'New Connection' bhejna zaroori hai
+       warna 1 (replacement) mark ho jayega.
+     * HARD GATE: ProductionMeter me MeterNo + CONTRACTORID = UserId (SUBCONTRACTOR ho to
+       createdby) hona chahiye, warna 'PLEASE ENTER VALID METER NO.' return.
+       ProductionMeter me 102271 rows hain. Hamare bulk install me yeh gate block karega.
+     * Survey pehle hona chahiye ('PLEASE FIRST DO CONSUMER SURVEY'), aur NewConsumerId
+       ConsumerSurveyMeter se resolve hota hai (ConsumerId OR NewConsumerId = @ConsumerId).
+     * UPDATE branch tab hi chalta hai jab @Action='UPDATE' bheja jaye (UI se aaj INSERT hi jaata hai).
+  => Isliye install ke liye EK NAYA proc banayenge jo in dono ka column logic mirror karega
+     (same columns, same IsReplacementMeter/Remark rules), par: single transaction, explicit
+     @InstallDate param, ProductionMeter gate nahi (ya optional), aur status update saath me.
+     Purane do procs untouched rahenge, to purana UI flow bilkul same chalega.
+
+WFM ENDPOINT FINAL REVIEW (curl dobara chalaya, 21-Nov):
+  HTTP 200, 875 bytes, result=true, data me 1 object, keys ['1','2'], 29 headers, 1 row.
+  Is row me khaali: Old/New Meter Srno, Meter Make, Meter Install Date, Latitude, Longitude,
+  Old Meter Type/Make, Replace Reason, Billing Initiated Replacement ID, Substation,
+  Substation Code, DT Feeder, DT Feeder Code, DT Name, DT Code.
+  Bhare hue: Transaction ID (GUID), Request ID 619307, Account ID 1000358808, Meter Type 1-Phase,
+  Replacement Code 04, Consumer Name/Address, District, Zone, Circle, Division, Subdivision,
+  Created At (UTC ISO).
+  * Sirf levelName="All" test kiya; Zone/Circle/Division ke valid levelName values confirm nahi
+    hain -> filhaal "All" hi use karenge, filter UI baad me.
+  * WFM me sirf EK address field hai (CorrectAddress alag nahi), identity/mobile/tariff/load nahi
+    -> wahi user confirmation 3 ke hisaab se dono address columns me same value jayegi.
+
+### [G] FINAL PLAN (locked decisions)
+KEY: ConsumerId = AccountId = NewConsumerId (single key). Address fields same value.
+DATES: ek hi @InstallDate -> ConsumerSurvey.DateOfSurvey + ConsumerNewMeterDetails.DateOfInstallation.
+SANCTIONLOAD: varchar as-is. INSTALLER: koi naya column nahi, sirf UserID.
+
+STEP 1 - dbo.NewServiceConnectionRequest (WFM master/staging table)
+  AccountId (key), WfmTransactionId, RequestId, BillingReplacementId, Old/NewMeterSrNo, MeterType,
+  MeterMake, MeterInstallDate, Latitude, Longitude, OldMeterType/Make, ReplaceReason,
+  ReplacementCode, ConsumerName, ConsumerAddress, District, Zone, CircleWise, Division,
+  Subdivision, Substation, SubstationCode, DTFeeder, DTFeederCode, DTName, DTCode,
+  WfmCreatedAt, RawJson, SyncedAt, IsInstalled BIT default 0, InstalledAt, InstalledBy,
+  NewMeterSrNo(install ke baad), InstallRemarks, Status ('PENDING'/'INSTALLED'/'FAILED')
+  - UPSERT on AccountId + RequestId; WFM sync IsInstalled/Status ko kabhi overwrite nahi karega.
+
+STEP 2 - WFM SYNC (POST /api/NewServiceConnection/SyncFromWfm)
+  columnar parse ("1"=headers, "2"+=rows) -> bulk upsert -> {fetched, inserted, updated}
+
+STEP 3 - EXCEL MERGE (POST /api/NewServiceConnection/ImportSurveyExcel | ImportInstallExcel)
+  utility/survey Excel -> staging row me enrich (AccountId se match, ConsumerId hi NewConsumerId)
+  survey Excel ka duplicate NewConsumerId header (col 0 aur col 24) -> pehla lega, doosra ignore.
+  install Excel -> NewMeterSrNo/Date/Readings/Photos/MeterType staging me.
+
+STEP 4 - dbo.SAVE_NEW_SERVICE_CONNECTION_INSTALL (1 transaction, XACT_ABORT + TRY/CATCH)
+  Order (important):
+   1. SurveyRecivedData (ConsumerId/Lat/Long/NewConsumerId, RecivedFrom)
+   2. SurveyRecivedConsumer (zone..district, ConsumerId=NewConsumerId)
+   3. SurveyRecivedMeter (TarrifName, SanctionLoad as-is, MeterType, photos/readings optional)
+   4. ConsumerSurvey (DateOfSurvey = @InstallDate, NewConsumerId = ConsumerId)
+   5. ConsumerSurveyMeter (TarrifName, SanctionLoad, MeterType, NewSmartMeterKWH/KVAH = initial
+      readings cast decimal)
+   6. ConsumerNewMeterDetails (DateOfInstallation=@InstallDate, readings, photos, UserID,
+      HesSend=NULL, Remark='PENDING', IsReplacementMeter=4 ya 'New Connection' rule)
+   7. NewServiceConnectionRequest status = INSTALLED + InstalledAt/By + NewMeterSrNo
+  ProductionMeter gate NAHI (bulk me meter master row na hone se fail hota hai).
+
+STEP 5 - APIs: SyncFromWfm, ImportSurveyExcel, ImportInstallExcel, GetList, Details, Install
+STEP 6 - UI: Views/MDM/new-service-connection (grid + sync + excel upload + install form), menu
+STEP 7 - PROD deploy: SQL -> backend -> UI dist.
+
+### [H] USER ANSWERS (21-Nov, final) -> APPROACH BADAL GAYA (BETTER)
+  Q1 ProductionMeter gate?   -> "METERNO agar production me hoga to sabhi detail aa jaise abhi tak jo
+     api hai o dekh lo, otherwise 'PLEASE ENTER VALID METER NO.'" = gate HATAO NAHI, jaise hai waisa
+     hi rakho. MeterNo ProductionMeter me mile to sab kuch chale, warna wahi error message.
+  Q2 IsReplacementMeter?     -> "always IsReplacementMeter=4 hi jana chahiye", data
+     ConsumerNewMeterDetails me hi save karna hai (koi nayi table nahi).
+     => @OldMeterStatusAtInstallation = 'New Connection' pass karna hai (proc ka rule 4 deta hai).
+  Q3 SaveSurveyDetails bug?  -> "purana flow dekho waise hi karna" = purana proc bilkul chhedna nahi.
+  Q4 DateOfSurvey?           -> "old wala dekho fir batao" = purane proc me DateOfSurvey set hi nahi hota
+     (NULL rehta hai) => same rahega. Hum GETDATE()/install date se override nahi karenge.
+  Q5 Install ke time consumer id -> nayi table (NewServiceConnectionRequest.AccountId) se lega;
+     hierarchy bhi nayi table se (jo WFM se aayi hai). Install hone par MiStatus DONE/INSTALLED,
+     warna PENDING.
+  Q6 WFM -> seedha ek table me insert + ek column MiStatus. Bas.
+
+  => ISLIYE NAYA PROC LOGIC DUPLICATE NAHI KAREGA. Wrapper proc purane dono procs ko EXEC karega
+     (INSERT..EXEC se unka SELECT message capture karke). Isse "jaise abhi hai waisa" 100% rehta hai:
+     GETDATE(), Remark='PENDING', HesSend NULL, MeterPhotoUrlKVAH bug, sab as-is.
+
+  VERIFIED: WFM hierarchy naam master/existing data se EXACT match karte hain ->
+     WFM: Chief Engineer (SO) | Aizawl Power Circle | Distribution Division | Aizawl Distribution
+          Sub-Division-I | District Aizawl
+     SurveyRecivedConsumer: Chief Engineer (SO) | Aizawl Power Circle | Distribution Division |
+          Aizawl Distribution Sub-Division-III | District 0
+     => koi mapping/lookup table nahi chahiye, naam as-is jaayenge. (Note: District WFM me 'Aizawl',
+        existing rows me '0' - WFM wala hi jaayega; Master/MasterFile tables khaali hain, 0 rows.)
+
+### [G2] FINAL FLOW (LOCKED - yahi implement hoga)
+TABLE dbo.NewServiceConnectionRequest:
+  WFM ke 29 fields 1:1 (AccountId, WfmTransactionId, RequestId, BillingReplacementId, OldMeterSrNo,
+  NewMeterSrNo, MeterType, MeterMake, MeterInstallDate, Latitude, Longitude, OldMeterType,
+  OldMeterMake, ReplaceReason, ReplacementCode, ConsumerName, ConsumerAddress, District, Zone,
+  CircleWise, Division, Subdivision, Substation, SubstationCode, DTFeeder, DTFeederCode, DTName,
+  DTCode, WfmCreatedAt)
+  + MiStatus VARCHAR(20) DEFAULT 'PENDING'   -- PENDING / INSTALLED / FAILED  (user ka column)
+  + RawJson NVARCHAR(MAX), SyncedAt, InstalledAt, InstalledBy, InstallRemarks
+  PK/UNIQUE: AccountId + RequestId. Sync kabhi MiStatus ko overwrite nahi karega.
+
+API 1  POST /api/NewServiceConnection/SyncFromWfm
+  WFM -> columnar parse ('1'=headers, '2'+=rows) -> UPSERT -> {fetched, inserted, updated}
+API 2  GET /api/NewServiceConnection/List?miStatus=&search=&page=
+  nayi table ka grid (hierarchy + MiStatus + date)
+API 3  GET /api/NewServiceConnection/Details/{accountId}
+API 4  POST /api/NewServiceConnection/Install  (multipart, photos existing pattern jaisa)
+  body: AccountId + NewMeterSrNo + InitialReadingKwh/Kvah + OldMeterReadingKwh/Kvah +
+        BookNoOrSlipNo + CtRatio + BalanceOfPrepaidMeter + ExistingReturnMeter +
+        InitialNetMeterImport/ExportReading + NewMeterPhoto + MeterPhotoWithConsumer +
+        OldMeterPhotoWithCUMkvah
+
+PROC dbo.SAVE_NEW_SERVICE_CONNECTION_INSTALL (XACT_ABORT ON, TRY/CATCH, ek transaction):
+  1. NewServiceConnectionRequest se row load (AccountId = @ConsumerId). Na mile -> 'NSC REQUEST NOT
+     FOUND'. MiStatus='INSTALLED' -> 'ALREADY INSTALLED'.
+  2. SurveyRecivedData row ensure (ConsumerId=NewConsumerId=AccountId, Lat/Long WFM se ya 0,
+     RecivedFrom) -- zaroori, kyunki SaveSurveyDetails NewConsumerId SIRF yahan se lookup karta hai.
+     Saath me SurveyRecivedConsumer + SurveyRecivedMeter bhi ensure/insert (WFM hierarchy + consumer,
+     form ka meter data). Idempotent (NOT EXISTS pe insert).
+  3. INSERT INTO @r EXEC dbo.SaveSurveyDetails ... @Action='INSERT'   (proc UNTOUCHED)
+     message: '' (success) | 'CONSUMER ALREADY SURVEYED' -> idempotent, aage badho.
+  4. INSERT INTO @r EXEC dbo.SaveConsumerNewMeterDetails ...
+     @Action='INSERT', @OldMeterStatusAtInstallation='New Connection'  -> IsReplacementMeter = 4 always
+     messages jaise hain waise: 'PLEASE ENTER VALID METER NO.' (ProductionMeter gate) /
+     'PLEASE FIRST DO CONSUMER SURVEY FOR THIS CONSUMER' / 'METER OR CONSUMER ID ALREADY USED'
+     -> message aaya to ROLLBACK + MiStatus='FAILED' + InstallRemarks=message + wahi message return.
+  5. Success -> MiStatus='INSTALLED', InstalledAt=GETDATE(), InstalledBy=@UserId,
+     NewMeterSrNo=form value. Return 'INSTALLED'.
+  Purane dono procs me ek line bhi change nahi. Purana UI flow bilkul same.
+
+UI: Views/MDM/new-service-connection  (grid + MiStatus filter + Sync button + Install form modal)
+    + menu entry. Install success pe row MiStatus INSTALLED ho jaayegi.
+
+PHASES: P1 table+sync proc  -> P2 sync API + list API (test)  -> P3 install proc+API  ->
+        P4 Angular page+menu -> P5 build/deploy.
+
+### [I] LOCAL-ONLY MODE + LAST 2 ANSWERS (21-Nov)
+USER: "sab local karna hai - database, api, ui sab local, final testing ke baad server pe deploy karunga,
+       live kuch mat karna".
+  => Dev/test sirf local: DB = appsettings.json DevConnection (Server=localhost;Database=StoreDB) - already
+     local hai. API = `dotnet run` (launchSettings: https://localhost:60592, swagger). UI = local page.
+     Koi publish/deploy/server DB touch NAHI.
+  => WFM call: sirf READ (data fetch, 200 OK). HES/prod me koi write nahi.
+  VERIFIED env: dotnet SDK 9.0.306, runtime Microsoft.NETCore.App 6.0.36 + AspNetCore 6.0.36 present,
+     project TargetFramework net6.0 -> local build/run possible.
+  !! Angular source repo me NAHI hai: koi angular.json/package.json/index.html nahi mila; wwwroot me sirf
+     build assets (assets/, bootstrap/, plugins/ + photo/excel upload folders). Isliye UI ka decision user se.
+
+
+ANSWERS (final):
+  1. ConsumerSurvey.DateOfSurvey -> "yes installation date dalo". Purana proc ise set nahi karta, isliye
+     wrapper proc EXEC ke BAAD `UPDATE ConsumerSurvey SET DateOfSurvey=@InstallDate WHERE ConsumerId=@ConsumerId`
+     karega (purana proc untouched rehta hai).
+  2. Excel files -> IMPORT NAHI karna. "api se data dalna hai"; Excel sirf column reference ke liye tha.
+     Aur "new service connection hai to OLD METER ka koi detail insert nahi karni" => Install form me
+     OldMeterReadingKwh/Kvah, old meter photos, OldMeterStatusAtInstallation source = sirf
+     'New Connection' (proc ke IsReplacementMeter=4 rule ke liye), baaki old-meter fields NULL.
+     => STEP "Excel merge API" plan se HATA DIYA. ImportSurveyExcel/ImportInstallExcel nahi banenge.
+
+### ABHI KA STATUS
+- Koi DB/code/UI change NAHI hua. Sirf yeh plan + findings handoff me note kiye hain.
+- Purane SaveSurveyDetails + SaveConsumerNewMeterDetails ka poora body dobara DB se padha (exact
+  behaviour upar [F] me). Temporary sqlcmd dumps delete kar diye, repo clean.
+- WFM live call read-only thi (2 baar chalayi, 200 OK, response sample upar documented hai).
+- 3 Excel files ke headers/sample rows padhe (openpyxl), 6 tables ke actual columns
+  INFORMATION_SCHEMA se verify kiye, SaveSurveyDetails + SaveConsumerNewMeterDetails procs
+  ka poora body padha, ProductionMeter schema/count dekha. Mapping [E] + findings [F] me hai.
+
+---
+
+## [J] IMPLEMENTED (local)
+
+- DB: `NEW_SERVICE_CONNECTION_SQL_NOTES.sql` (table + WFM sync proc + install wrapper proc) - local me run + test ho chuka hai.
+- API: `NewServiceConnectionController` (Sync/List/Install) + `INewServiceConnection` service + ViewModels.
+- UI (StoreUI): `new-consumer-connection` page par Sync button, MiStatus column aur install form.
+- Deploy steps: `NEW_SERVICE_CONNECTION_DEPLOY_NOTES.md`.
+
+---
+
+## [K] SESSION 21-Nov-2026 (LATE) - NEW SERVICE CONNECTION FIXES (LOCAL, ISSUE ABHI BHI BAKI)
+
+USER REPORT (latest): "NEW SERVICE CONNECTION ME OLD METER KA DETAIL NAHI CHAHIA ... E METER KO SAB
+BLANK KAR DO FIR SE INSTALL KARKE DEKHUGA" - install ke baad JSON me `"oldMeterNo": "MH1014692",
+"oldMeterType": "1-Phase"` dikh raha tha; user chahta hai new service connection me old meter
+detail blank ho.
+
+### CHANGES DONE (LOCAL)
+1. WFM sync `NewServiceConnectionService.MapRow`: `OldMeterSrNo/OldMeterType/OldMeterMake` ab
+   WFM "Old Meter Srno/Type/Make" se NAHI aate - empty string set. (source fix)
+2. Install proc `SAVE_NEW_SERVICE_CONNECTION_INSTALL` (old procs untouched):
+   - `@MeterType` param add kiya (production-meter type, UI se aata hai).
+   - `SurveyRecivedMeter.MeterType` + `SaveSurveyDetails.@MeterType` ab `@MeterType` (production)
+     use karte hain, WFM `@WfmMeterType` fallback HATA DIYA (blank if unavailable).
+   - `@SaveUserId` workaround (Superadmin/Admin use meter's contractor id) retained.
+3. Service + ViewModel: `NewServiceConnectionInstallRequest` + `MeterType` property + `@MeterType`
+   param pass.
+4. SQL notes (`NEW_SERVICE_CONNECTION_SQL_NOTES.sql`) + deploy notes updated with all of above.
+
+### VERIFIED
+- dotnet build 0 errors; API restart (swagger 200); test install "Meter installed successfully";
+  `SurveyRecivedMeter` ab `MeterType = Single Phase` (production) instead of `1-Phase` (WFM).
+- Test data rolled back to PENDING for user re-test.
+
+### ISSUE ABHI BHI BAKI (user kal dekhega)
+- User ne bola "abhi bhi issue hai" - exact field/endpoint jahan "oldMeterNo"/"oldMeterType"
+  dikh raha hai, identify nahi hua. Possible sources to check next:
+  * WFM Excel "Old Meter Srno" column (sync ke pehle data) - MapRow ab blank karta hai, lekin
+    existing DB rows pe WFM values ho sakte hain (clear kar dena).
+  * List/GetMeterDetails response - "meterNo"/"meterType" ko user "oldMeterNo"/"oldMeterType"
+    bol raha ho sakta hai (production meter details).
+  * TempConsumerNewMeter / ConsumerNewMeterDetails me old-meter columns.
+- NEXT (kal): user re-install karega, exact JSON/DB screenshot de, phir fix.
+
+### NOTE
+- "live kuch mat karna" - prod deploy NAHI kiya. Local only. Proc manual run via SQL notes.
+
+---
+
+## [L] SESSION 23-Nov-2026 - EXPORT KVAH READING + OLD-METER FIELDS BLANK + INSTALL MODAL (LOCAL DONE, BUILD OK, USER TEST PENDING)
+
+USER REPORT: 4 reading columns me se InitialReadingKwh/Kvah sahi aate the, InitialNetMeterExportReading
+(+ KVAH twin) khaali; aur "new service connection me kisi bhi survey table me old meter ka no nahi jana
+chahiye" (ExistingReturnMeter / MeterNo). Saath hi UI me checkbox click par proper popup chahiye.
+
+### ROOT CAUSE / FINDINGS (code + DB read-only verify)
+- `InitialNetMeterExportReading` ka path poora tha (UI field → controller → service → wrapper →
+  SaveConsumerNewMeterDetails INSERT). UI default '' + `onInstall()` me empty-value skip (`value !== ''`)
+  → bhara na ho to NULL. Kwh/Kvah default '0.00' isliye hamesha bachte the.
+- `InitialNetMeterExportReadingKVAH`: na UI field, na ViewModel/Service param, na
+  `SaveConsumerNewMeterDetails` ka param/INSERT — sirf UPDATE_REPLACEMENT_METER (±DT/DTC/FEEDER/HTC)
+  likhte hain. → NSC me hamesha NULL.
+- Wrapper proc file me 2 latent bugs mile: duplicate `@MeterType` param in EXEC + expression
+  `ISNULL(NULLIF(...))` in EXEC param list (file ka apna rule: expression pre-compute karo).
+  Is wajah se SQL file dobara run pe CREATE OR ALTER fail ho raha tha — dono fix kiye.
+
+### CHANGES (local)
+- SQL `NEW_SERVICE_CONNECTION_SQL_NOTES.sql` (idempotent, local DB pe run ho gaya):
+  * wrapper me `@InitialNetMeterExportReadingKVAH` param + CNMD UPDATE (purana proc untouched)
+  * `SurveyRecivedMeter.MeterNo/CorrectMeterNo = NULL`, `SaveSurveyDetails @MeterNo/@CorrectMeterNo = NULL`
+    → ConsumerSurveyMeter.MeterNo bhi blank (old meter kahin nahi jata)
+  * `@MeterTypeVal` pre-compute + duplicate line hataaya
+- API: `NewServiceConnectionModels.cs` (+1 property), `NewServiceConnectionService.cs` (+1 param).
+  `dotnet build` = 0 errors, API restart (swagger 200, http 60592/5102 dono up).
+- UI (StoreUI): checkbox selection par install form **Bootstrap modal popup** (admin-user wala pattern),
+  Close button + checkbox-uncheck se band, INSTALLED row pe warning. Naya field "Net Export Reading (KVAH)".
+  ng serve 'Compiled successfully' (chunk 4.16 MB).
+- Cleanup: NSC row ka leftover `InstalledMeterSrNo='MH1014692'` → NULL (row PENDING thi).
+- `NEW_SERVICE_CONNECTION_DEPLOY_NOTES.md` updated with all prod steps.
+
+### NSC KE LIYE BANI CHEEZEIN (user ke sawaal ka jawab)
+- Sirf 1 nayi table: `dbo.NewServiceConnectionRequest` (WFM 29 cols + MiStatus/Installed*/RawJson/SyncedAt)
+- 2 naye procs: `SAVE_NEW_SERVICE_CONNECTION_FROM_WFM`, `SAVE_NEW_SERVICE_CONNECTION_INSTALL`
+- Install 6 EXISTING tables bharta hai: SurveyRecivedData/Consumer/Meter, ConsumerSurvey,
+  ConsumerSurveyMeter, ConsumerNewMeterDetails. Koi aur nayi table nahi.
+
+### STATUS / NEXT
+- Sab local hai, PROD deploy NAHI (user khud karega). Local API https://localhost:60592, UI :4200 chal rahe.
+- USER TEST (23-Nov 07:40) me error mila: `SaveSurveyDetails expects parameter '@MeterSealStatus'` —
+  wrapper EXEC me ye param missing tha. FIX: `@MeterSealStatus = @MeterSealStatus` add, SQL dobara run,
+  proc direct test = INSTALLED (transaction rollback ke saath), NSC row PENDING reset. Modal me scroll bhi
+  add kiya (dialog max-height 96vh + modal-body overflow-y auto).
+- USER TEST ke baad dobara complain: CSM me MeterType ('Single Phase') aa raha tha → wrapper se
+  `SurveyRecivedMeter.MeterType = NULL` aur `SaveSurveyDetails @MeterType = NULL` kar diya (dono survey
+  tables blank). Direct proc test (rollback ke saath) = INSTALLED + CSM/SRM me MeterNo+MeterType NULL verify.
+  Test data delete karke NSC row PENDING reset kiya (user dobara test karega).
+- User ko fresh test karna hai: export KWH=300 + KVAH=400 bharke install → CNMD me dono + ExistingReturnMeter
+  NULL, CSM/SRM MeterNo + MeterType NULL, IsReplacementMeter=4, MiStatus=INSTALLED; dobara install → ALREADY INSTALLED.
+
+---
+
+## [M] SESSION 23-Nov (late) = KAL (24-Nov) PROD DEPLOY CHECKLIST - USER NE AAJ DEPLOY NAHI KIYA ("kal karunga")
+
+### A. KYA KYA DEPLOY KARNA HAI - 3 LAYERS, ISI ORDER ME (SQL -> API -> UI)
+> NOTE: NSC feature abhi PROD me HAHI gaya (sirf local hai). Isliye 3/no layers ka poora deploy karna hai.
+> Koi "sirf changed files" wala shortcut nahi — production me NSC table/procs/controller/UI page kuch bhi nahi hai.
+
+**1) SQL — sabse pehle (SSMS ya sqlcmd, DB = StoreDB, USE [StoreDB] verify karo)**
+- File: `NEW_SERVICE_CONNECTION_SQL_NOTES.sql` (repo root) — **poora file** run karo (idempotent).
+- Isme banega: `dbo.NewServiceConnectionRequest` table + 2 procs (`SAVE_NEW_SERVICE_CONNECTION_FROM_WFM`,
+  `SAVE_NEW_SERVICE_CONNECTION_INSTALL`) + indexes.
+- Final file me ye saare fixes already hain (alag se kuch apply mat karna):
+  * `@MeterSealStatus` param wrapper EXEC me (iske bina install hamesha fail hota tha)
+  * `InitialNetMeterExportReadingKVAH` param + CNMD UPDATE (export KVAH reading)
+  * `SurveyRecivedMeter.MeterNo/CorrectMeterNo/MeterType = NULL` aur `SaveSurveyDetails @MeterNo/@CorrectMeterNo/@MeterType = NULL`
+    (survey tables me koi meter detail nahi — old meter bhi nahi)
+  * `ExistingReturnMeter = NULL` (pehle se tha), duplicate `@MeterType` + EXEC-expression bug fix
+- sqlcmd se chalao to `-I` zaroori (QUOTED_IDENTIFIER ON); SSMS me default ON hota hai.
+- Verify (file ke section [4] me queries hain): table + 2 procs exist, `SELECT COUNT(*) FROM dbo.NewServiceConnectionRequest`.
+- Purane procs `SaveSurveyDetails` / `SaveConsumerNewMeterDetails` bilkul untouched → purana UI flow safe.
+
+**2) API — SQL ke turant baad**
+- Build/publish: `dotnet publish SmartMeterAdmin/SmartMeterAdmin.csproj -c Release -o ./publish_nsc` (0 errors verify).
+- Deploy: publish output server ke DONETAPI folder me copy (purana deploy pattern), **appsettings.json/appsettings.Development.json skip/delete**
+  (server ke apne appsettings rahenge — NSC ke liye koi nayi key nahi). IIS app pool restart.
+- NSC ke saare pieces deploy hone chahiye: `Program.cs` (HttpClient DI), `NewServiceConnectionController.cs`,
+  `INewServiceConnection.cs`, `NewServiceConnectionService.cs`, `NewServiceConnectionModels.cs`.
+- Verify: Swagger me `api/NewServiceConnection` ke 4 endpoints dikhe: Sync, List, MeterDetails, Install.
+- WFM URL + Basic auth code me hardcoded hai (existing StoreService pattern) — koi config change nahi.
+
+**3) UI — aakhir me (dist copy)**
+- Repo: `D:\WFM software\StoreUI` (Angular 11 + Node 22 → `NODE_OPTIONS=--openssl-legacy-provider` zaroori)
+- Prod build: `set NODE_OPTIONS=--openssl-legacy-provider && npx ng build --configuration production`
+  (`environment.prod.ts` me apiUrl = `https://wfmapi.mizopower.com/api` — verify)
+- **dist/SmartMeterInstallation ke ANDAR KI FILES** us folder me copy karo jahan prod `index.html` pada hai
+  (folder-in-folder copy mat karna — purana lesson; purane hashed js overwrite honge).
+- Browser: Ctrl+Shift+R (hard refresh). Page route pehle se hai: `/manage-meter/new-service-connection`
+  (menu entry "New Service Connect" bhi pehle se hai).
+
+### B. DEPLOY KE BAAD TEST (user khud karega)
+1. Page kholo → **Sync WFM** → ek row `PENDING` me aayegi.
+2. Row ka **checkbox** click → install **modal popup** khulega (scroll kaam kare — form lambaa hai).
+3. Valid ProductionMeter no + Sanction Load + readings bharo (Net Export KWH/KVAH dono), photos optional → **Install Meter**.
+   - Gate: meter ProductionMeter me hona chahiye + contractor assigned (Superadmin/Admin kisi bhi contractor ka meter install kar sakte hain).
+4. DB verify: 6 tables me 1-1 row; `ConsumerSurvey.DateOfSurvey` = install date; CNMD me `InitialNetMeterExportReading`
+   (KWH) + `InitialNetMeterExportReadingKVAH` (KVAH), `IsReplacementMeter=4`, `ExistingReturnMeter=NULL`;
+   **CSM + SRM me MeterNo + MeterType dono NULL**; NSC row `MiStatus=INSTALLED`, `InstalledMeterSrNo` set.
+5. Dobara install → `METER ALREADY INSTALLED`.
+6. Purana Consumer New Meter flow bhi check karo (purane procs untouched hain, phir bhi ek baar dekh lena).
+
+### C. BAaki PENDING (NSC se alag — kal user se confirm karke decide karna)
+- `DT_EXCEL_IMPORT_FIX_SQL_NOTES.sql` (30-Oct session) — SQL-only fix, PROD pending tha ("baad me karna hai").
+- Purane 30-Sep SQL scripts (ADMIN_FULL_ACCESS / USER_MANAGE_TEMPLATE / ADMIN_USER_UI_FIX) — handoff me "baad me"
+  likhe hue hain; file availability verify kar lena (kuch scripts user delete kar chuka tha).
+- Local API (https://localhost:60592) + UI (:4200) abhi chal rahe hain — prod deploy confirm ke baad band kar sakte hain.
+
+### D. KAL USER KO BOLNA (jab pooche "kya kya deploy karna hai")
+"3 cheezein: 1) SQL file `NEW_SERVICE_CONNECTION_SQL_NOTES.sql` poora (table + 2 procs + aaj ke saare fixes),
+2) API publish + IIS restart (swagger me 4 NSC endpoints), 3) UI prod build + dist copy + hard refresh.
+Order SQL → API → UI. Baaki DT Excel fix aur 30-Sep wale scripts alag hain — unke baare me baad me."
+
+## ============================================================ SESSION 24-Nov: NSC AUTO SYNC (Hangfire) + PROD WFM URL FIX — PROD DONE & VERIFIED ============================================================
+
+USER REQUIREMENT: "jo bhi data hai wo new service connection table me aa jae automatic" — automatic sync,
+interval **12 ghante** (user ne chuna: 5/15/60 min reject). Sync ke liye naya scheduler NAHI banaya,
+project ka existing **Hangfire** use kiya. **DB me koi change nahi** (wahi `SAVE_NEW_SERVICE_CONNECTION_FROM_WFM`
+MERGE proc; `MiStatus`/installed fields touch nahi hote).
+
+### A. CHANGES (3 files, code-only)
+
+1. `SmartMeterAdmin/Program.cs` (~line 192-197) — `app.Run()` se pehle:
+   - `RecurringJob.AddOrUpdate<INewServiceConnection>("NSC-SyncFromWfm", s => s.SyncFromWfmAsync(), nscSyncCron);`
+   - `BackgroundJob.Enqueue<INewServiceConnection>(s => s.SyncFromWfmAsync());` (deploy/restart pe turant ek run)
+2. `SmartMeterAdmin/appsettings.json` (root) — `"NscSyncCron": "0 */12 * * *"` (code me same default fallback).
+3. `SmartMeterAdmin.Services/NewServiceConnection/NewServiceConnectionService.cs`
+   - `ILogger` inject + sync me try/catch/**rethrow** (warna Hangfire me blank error aata tha).
+   - **line 22 `WfmUrl` (24-Nov ka prod fix):**
+     `http://localhost:6005/api/wfm/getMeterReplacementData` (pehle `https://hesapi.mizopower.com:6011/...`)
+   - `WfmBasicAuth` (line 23) unchanged = `TVpSOm16ckAxMjM=` (= MZR:mzr@123), body `{"levelName":"All","levelValue":""}`.
+
+### B. PROD FAILURE #1 ka root cause (pehla deploy)
+- UI/API 500 + `List` = `[]`. Local pe sab pass tha. Hangfire dashboard (`/smartmeter/job-dashboard`,
+  Superadmin/P@ssword123) ke **Retries** page se asli error mila:
+  `Retry attempt 9 of 10: A connection attempt failed because the connected...`
+  -> prod IIS server se `hesapi.mizopower.com:6011` tak **TCP outbound block** (firewall). SQL/proc side theek.
+- Diagnosis page note: `/succeeded`, `/processing`, `/details/<id>` = 404; `/recurring` aur `/retries` chalte hain
+  (retries page ka "Reason" column hi error text deta hai).
+- Halka insight: StoreUI (browser) direct `6011` call karta hai (`production.service.ts:119`,
+  `environment.ts:14` `apiUrl2`) isliye browser me data dikhta hai — hamari API server-side call karti hai, wahi block tha.
+- **FIX (user ne Postman se confirm kiya):** prod server pe HES/WFM `localhost:6005` par available hai
+  (`http://localhost:6005/api/wfm/getMeterReplacementData`) -> `WfmUrl` wahi kar diya. Deploy scope:
+  `SmartMeterAdmin.Services.dll` + `SmartMeterAdmin.dll` (1 line change, koi SQL/appsettings change nahi).
+
+### C. PROD VERIFY (24-Nov-2026, deploy ke baad — PASS)
+- `POST /api/Account/Login` (Superadmin) -> 200.
+- `POST /api/NewServiceConnection/Sync` -> **200** `{"success":true,"message":"0 new, 1 updated"}`
+  (`-H "Content-Length: 0"` zaroori hai).
+- `GET /api/NewServiceConnection/List` -> **200, count 1**: `requestId=619307`, `accountId=1000358808`,
+  `wfmTransactionId=8e1fc30e-67f6-426b-a852-42b1e2658044`, `consumerName=JOSEPH LALTHANMAWIA-I`,
+  `district=Aizawl`, `miStatus=PENDING`, `syncedAt=2026-11-24T15:49:54`.
+- Hangfire recurring page: `NSC-SyncFromWfm` | `0 */12 * * *` | UTC | `INewServiceConnection.SyncFromWfmAsync`
+  | **Next execution 24-11-2026 12:00:00 UTC** (= 17:30 IST). Cron UTC me chalta hai (IST chahiye to
+  `NscSyncCron` me `... , 5:30` timezone support karna padega — abhi UTC).
+- WFM abhi **sirf 1 row** de raha hai, isliye table me 1 hi record (naye NSC aane par 12-ghante job add karegi).
+
+### D. BAaki / PENDING (is deploy se alag, user ke decide karne par)
+- Purana failed Hangfire job **#152248** retries page pe `Scheduled` pada hai (purana connection error) —
+  agle retry pe naye URL se chalega, ya dashboard se **Delete** kar do (koi asar nahi).
+- `SmartMeterAdmin.Services/Store/StoreService.cs:146` — `GetMeterReplacementDataDynamicAsync` me
+  `https://hesapi.mizopower.com:6011/api/wfm/getnsc/accountId` **abhi bhi hardcoded** hai
+  (caller: `StoreController.cs:200`). Prod pe yahi network error dega — chaho to `localhost:6005` karo.
+- URL abhi bhi code me hardcoded hai (appsettings me shift karna optional pending) — local dev machine pe
+  `localhost:6005` nahi hota, isliye **local pe NSC sync test nahi hoga** (prod pe hi verify karna).
+
+## ============================================================ SESSION 25-Nov: ADMIN USERS + SUPERADMIN PASSWORD RESET + NSC ROW "INSTALLED" MARK (LOCAL DONE, PROD RUN USER KAREGA) ============================================================
+
+USER REQUIREMENT: (1) 5 admin users banao + Superadmin ka password reset, SQL ke saath; (2) meter `MZ1038512`
+jo `ConsumerNewMeterDetails` me pehle se install hai, uski `NewServiceConnectionRequest` row bhi INSTALLED
+kar do + SQL do; (3) batao ye automatic hota hai ya nahi (pehle user ne manually kiya tha).
+
+### A. FILE 1 - `ADMIN_USERS_CREATE_SQL_NOTES.sql` (repo root, IDEMPOTENT)
+- Superadmin (UserName='Superadmin') ka password reset -> `P@ssword4321` (sirf password/active/access, role as-is).
+- 4 Admin users upsert (`Roletype='Admin'`, `Access=1`, `IsActive=1`, `IsDelete=0`):
+  * saurabhsati@satnamglobal.in  / SaurabhSati@123
+  * harshpathak@satnamglobal.in  / HarshPathak@584
+  * msbhardwaj510@gmail.com      / MSBhardwaj@874
+  * sushil.kumar@satnamglobal.in / Sushil@1986
+- Password `varbinary` hex values app ke `CryptoUtility` (TripleDES CBC, key = bytes 1..24, IV = 65,110,68,26,69,178,200,219, PKCS7) se banayi gayi hain -> local par purane hashes decrypt karke method verify kiya.
+- `@SetRole` toggle (default 1): **DHYAN DO** - local pe saurabhsati/harshpathak/msbhardwaj pehle se Superadmin the; script `@SetRole=1` se unhe Admin bana degi. Superadmin hi rakhna ho to `@SetRole=0` kar do (sirf password/access set hoga).
+- File me verify + rollback sections bhi hain.
+- LOCAL VERIFY (API `POST /api/Account/Login`, `DeviceType:"web"`): Superadmin/P@ssword4321, sushil.kumar@satnamglobal.in/Sushil@1986 (naya UserID 620), harshpathak/HarshPathak@584 - teeno `Login Successfully`.
+
+### B. FILE 2 - `NSC_MARK_INSTALLED_SQL_NOTES.sql` (repo root, IDEMPOTENT)
+- `@NewMeterSrNo = 'MZ1038512'`. Matching: `ConsumerNewMeterDetails.ConsumerId = NewServiceConnectionRequest.AccountId`.
+- Set karta hai: `MiStatus='INSTALLED'`, `InstalledMeterSrNo = NewSmartMeterSrNo`, `InstalledAt = DateOfInstallation`,
+  `InstalledBy = UserID`, `InstallRemarks = 'Manually marked INSTALLED from ConsumerNewMeterDetails'`.
+- Structure: dry-run SELECT -> transaction UPDATE (join) -> `RowsUpdated` -> verify -> rollback block.
+- `SET QUOTED_IDENTIFIER ON / ANSI_NULLS ON` file me zaroori hain (DB me indexed view hai; warna sqlcmd pe `Msg 1934`).
+- LOCAL RESULT: pehla run `RowsUpdated = 1` (MiStatus INSTALLED, InstalledMeterSrNo MZ1038512, InstalledAt 2026-11-17, InstalledBy 612); doosra run `RowsUpdated = 0` (idempotent).
+
+### C. IMPORTANT FACT - NSC AUTO UPDATE **NAHI** HOTA
+- Recurring Hangfire `NSC-SyncFromWfm` sirf WFM se data UPSERT karta hai (`SAVE_NEW_SERVICE_CONNECTION_FROM_WFM` MERGE) - `MiStatus`/`Installed*` ko **kabhi touch nahi karta** (design: sync status overwrite nahi karega).
+- `MiStatus='INSTALLED'` sirf `SAVE_NEW_SERVICE_CONNECTION_INSTALL` (install API/UI) set karta hai, ya fail hone par `FAILED`.
+- Matlab: meter kisi aur flow se install ho jaye (jaise yahan `ConsumerNewMeterDetails` me pehle se tha) to NSC row PENDING hi rehti hai - usko mark karna manual (upar wali script) ya install API se hi hoga.
+- Future option (abhi implement NAHI): sync ke baad auto-heal - jis AccountId ka meter `ConsumerNewMeterDetails` me mil jaye uski row auto-INSTALLED kar dena.
+
+### D. PROD RUN ORDER (user khud chalayega)
+1. `ADMIN_USERS_CREATE_SQL_NOTES.sql` (pehle `@SetRole` decide karo) -> 2. users se login test (SQL ke baad purana JWT/localStorage invalid - dobara login) -> 3. `NSC_MARK_INSTALLED_SQL_NOTES.sql` (meter serial verify karo) -> 4. verify query.
+- Koi build/deploy/restart nahi chahiye - dono pure SQL hain.
+
+### E. GIT
+- Is session ka commit: NSC feature code (`Program.cs` DI + Hangfire recurring, `appsettings.json` `NscSyncCron`, naye `NewServiceConnection` service/viewmodel/controller), nayi SQL notes files, deploy notes aur ye handoff notes.
+- Source nahi hain isliye commit me nahi: `new service connection/*.xlsx` (user ke sample data, untracked) aur `SmartMeterAdmin/wwwroot/NewServiceConnection/*.jpeg` (test uploads, `.gitignore` me add kiye). `*.binlog` bhi ab ignore hai.

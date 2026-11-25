@@ -18,6 +18,7 @@ using SmartMeterAdmin.Services.Dapper_ORM;
 using SmartMeterAdmin.Services.DT;
 using SmartMeterAdmin.Services.DTCSurvey;
 using SmartMeterAdmin.Services.Feeder;
+using SmartMeterAdmin.Services.NewServiceConnection;
 using SmartMeterAdmin.Services.HTCSurvey;
 using SmartMeterAdmin.Services.Master;
 using SmartMeterAdmin.Services.Meter;
@@ -88,6 +89,7 @@ builder.Services.AddScoped<IHTC, HTCService>();
 builder.Services.AddScoped<IDT, DTService>();
 builder.Services.AddScoped<IFeeder, FeederService>();
 builder.Services.AddHttpClient<IStore, StoreService>();
+builder.Services.AddHttpClient<INewServiceConnection, NewServiceConnectionService>(c => c.Timeout = TimeSpan.FromMinutes(2));
 builder.Services.AddScoped<IDTC, DTCService>();
 builder.Services.AddScoped<ISurvey, SurveyService>();
 
@@ -187,6 +189,13 @@ app.UseHangfireDashboard("/smartmeter/job-dashboard", new DashboardOptions
         }
     }
 });
+// NSC: WFM se data automatic sync -> NewServiceConnectionRequest table
+// startup pe ek baar turant, phir recurring (default har 12 ghante)
+var nscSyncCron = app.Configuration["NscSyncCron"];
+if (string.IsNullOrWhiteSpace(nscSyncCron)) nscSyncCron = "0 */12 * * *";
+RecurringJob.AddOrUpdate<INewServiceConnection>("NSC-SyncFromWfm", s => s.SyncFromWfmAsync(), nscSyncCron);
+BackgroundJob.Enqueue<INewServiceConnection>(s => s.SyncFromWfmAsync());
+
 // Add custom middleware
 app.UseMiddleware<RequestAccessMiddleware>();
 app.Run();

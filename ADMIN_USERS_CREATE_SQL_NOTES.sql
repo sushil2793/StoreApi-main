@@ -1,0 +1,104 @@
+/* =====================================================================
+   ADMIN USERS CREATE / RESET  (idempotent - dobara chalane par safe)
+   ---------------------------------------------------------------------
+   Kya karta hai:
+     1) Superadmin ka password reset -> P@ssword4321
+     2) 4 Admin users banao / update karo:
+          - saurabhsati@satnamglobal.in  / SaurabhSati@123
+          - harshpathak@satnamglobal.in  / HarshPathak@584
+          - msbhardwaj510@gmail.com      / MSBhardwaj@874
+          - sushil.kumar@satnamglobal.in / Sushil@1986
+   ---------------------------------------------------------------------
+   Password column varbinary hai aur app TripleDES se decrypt karta hai
+   (CryptoUtility: key = bytes 1..24, IV = 65,110,68,26,69,178,200,219,
+    CBC + PKCS7). Yahan diye hex values usi method se bane hain, yani
+   app in users se seedha login kar sakta hai.
+
+   Users me Access = 1 zaroori hai (Admin ko full scope deta hai).
+   Roletype: 'Admin' ya 'Superadmin' (case as-is rakho).
+
+   NOTE: @SetRole = 0 karo to Roletype touch nahi hoga (sirf password /
+   active / access set hoga). Agar in users ko Superadmin hi rakhna hai
+   to @SetRole = 0 kar dena.
+   ===================================================================== */
+
+SET NOCOUNT ON;
+
+DECLARE @SetRole   bit = 1;     -- 1 = role bhi set karo, 0 = role chhodo
+DECLARE @Actor     int = 3;     -- Superadmin (UpdatedBy / CreatedBy)
+
+/* ---------------------------------------------------------------------
+   1) MASTER SUPERADMIN  (UserID 3) - sirf password reset, role as-is
+   --------------------------------------------------------------------- */
+UPDATE dbo.Users
+   SET Password  = 0xB9D70A20403C8B8A368C2B588FE77AFC,   -- P@ssword4321
+       IsActive  = 1,
+       IsDelete  = 0,
+       Access    = 1,
+       Updated   = GETDATE(),
+       UpdatedBy = @Actor
+ WHERE UserName = 'Superadmin';
+
+/* ---------------------------------------------------------------------
+   2) ADMIN USERS (upsert)
+   --------------------------------------------------------------------- */
+DECLARE @U TABLE
+(
+    UserName varchar(200)    NOT NULL,
+    Email    varchar(300)    NOT NULL,
+    FullName varchar(250)    NOT NULL,
+    Roletype varchar(200)    NOT NULL,
+    Pw       varbinary(max)  NOT NULL
+);
+
+INSERT INTO @U (UserName, Email, FullName, Roletype, Pw) VALUES
+ ('saurabhsati@satnamglobal.in', 'saurabhsati@satnamglobal.in', 'Saurabh Sati',
+  'Admin', 0xF6BDF26EBAE9EC612FFDD2BDCE6BA771),   -- SaurabhSati@123
+ ('harshpathak@satnamglobal.in', 'harshpathak@satnamglobal.in', 'Harsh Pathak',
+  'Admin', 0x7778DBAD8F90BCCEC515EF0936E33CEE),   -- HarshPathak@584
+ ('msbhardwaj510@gmail.com', 'msbhardwaj510@gmail.com', 'M S Bhardwaj',
+  'Admin', 0x2AA9D0F74F60BC9690626839DD5E69C5),   -- MSBhardwaj@874
+ ('sushil.kumar@satnamglobal.in', 'sushil.kumar@satnamglobal.in', 'Sushil Kumar',
+  'Admin', 0x63783DC53B444C12BBA75B4717566FD0);   -- Sushil@1986
+
+/* --- existing rows: password / active / access update --- */
+UPDATE u
+   SET u.Password  = s.Pw,
+       u.IsActive  = 1,
+       u.IsDelete  = 0,
+       u.Access    = 1,
+       u.Roletype  = CASE WHEN @SetRole = 1 THEN s.Roletype ELSE u.Roletype END,
+       u.FullName  = CASE WHEN ISNULL(LTRIM(RTRIM(u.FullName)), '') = '' THEN s.FullName ELSE u.FullName END,
+       u.Updated   = GETDATE(),
+       u.UpdatedBy = @Actor
+  FROM dbo.Users u
+  JOIN @U s ON s.UserName = u.UserName;
+
+/* --- new rows: insert --- */
+INSERT INTO dbo.Users
+    (UserName, Email, FullName, Password, Roletype, Access,
+     IsActive, IsDelete, IsSuspended, Created, CreatedBy)
+SELECT s.UserName, s.Email, s.FullName, s.Pw, s.Roletype, 1,
+       1, 0, 0, GETDATE(), @Actor
+  FROM @U s
+ WHERE NOT EXISTS (SELECT 1 FROM dbo.Users u WHERE u.UserName = s.UserName);
+
+/* ---------------------------------------------------------------------
+   3) VERIFY  (password plain text nahi dikhega, bas set hona check hoga)
+   --------------------------------------------------------------------- */
+SELECT UserID, UserName, Email, Roletype, Access, IsActive, IsDelete,
+       CONVERT(varchar(64), Password, 2) AS PasswordHex,
+       DATEDIFF(SECOND, ISNULL(Updated, Created), GETDATE()) AS AgeSeconds
+  FROM dbo.Users
+ WHERE UserName IN ('Superadmin', 'saurabhsati@satnamglobal.in',
+                    'harshpathak@satnamglobal.in', 'msbhardwaj510@gmail.com',
+                    'sushil.kumar@satnamglobal.in')
+ ORDER BY UserID;
+GO
+
+/* =====================================================================
+   ROLLBACK (zarurat pade to) - sirf role wapas Superadmin karna ho:
+   UPDATE dbo.Users SET Roletype = 'Superadmin'
+    WHERE UserName IN ('saurabhsati@satnamglobal.in','harshpathak@satnamglobal.in',
+                       'msbhardwaj510@gmail.com','sushil.kumar@satnamglobal.in');
+   ===================================================================== */

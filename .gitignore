@@ -21,11 +21,13 @@
 /SmartMeterAdmin/wwwroot/OldMeterExcel
 /SmartMeterAdmin/wwwroot/ConsumerNewMeter
 /SmartMeterAdmin/wwwroot/ConsumerNewMeterDataExcel
+/SmartMeterAdmin/wwwroot/NewServiceConnection
 /logs
 /.vs
 /.vs
 /logs
 api_run.log
 *.log
+*.binlog
 bin/
 obj/
