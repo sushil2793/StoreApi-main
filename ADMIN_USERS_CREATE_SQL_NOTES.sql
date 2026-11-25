@@ -18,6 +18,16 @@
    Users me Access = 1 zaroori hai (Admin ko full scope deta hai).
    Roletype: 'Admin' ya 'Superadmin' (case as-is rakho).
 
+   >>> SIDEBAR ISSUE: UI sidebar/route-guard role STRING se menu chunta hai -
+       'Superadmin' -> superadminMenu (63 items), 'Admin' -> adminMenu (60 items,
+       Admin User List, NSC/Tamper/Network meter, Change Entity, Meter Summery,
+       Consumer Survey Update jaise 11 items isme NAHI hain). Node.js data-scope
+       (GET_USER_ID) bhi 'Admin' ko full scope nahi deta (dashboard counts 0).
+       Agar in users ko Superadmin jaisa poora sidebar + poora data chahiye to
+       neeche @AdminRole = 'Superadmin' kar do (DB-only, instant, koi deploy nahi).
+       Admin hi rakhna ho par menu badhana ho to UI me adminMenu edit karna padega
+       (src/app/Shared/layout/menu.ts) + UI build/dist copy.
+
    NOTE: @SetRole = 0 karo to Roletype touch nahi hoga (sirf password /
    active / access set hoga). Agar in users ko Superadmin hi rakhna hai
    to @SetRole = 0 kar dena.
@@ -27,6 +37,7 @@ SET NOCOUNT ON;
 
 DECLARE @SetRole   bit = 1;     -- 1 = role bhi set karo, 0 = role chhodo
 DECLARE @Actor     int = 3;     -- Superadmin (UpdatedBy / CreatedBy)
+DECLARE @AdminRole varchar(20) = 'Admin';  -- 'Admin' (default) ya 'Superadmin' (full sidebar + full data)
 
 /* ---------------------------------------------------------------------
    1) MASTER SUPERADMIN  (UserID 3) - sirf password reset, role as-is
@@ -54,15 +65,15 @@ DECLARE @U TABLE
 
 INSERT INTO @U (UserName, Email, FullName, Roletype, Pw) VALUES
  ('saurabhsati@satnamglobal.in', 'saurabhsati@satnamglobal.in', 'Saurabh Sati',
-  'Admin', 0xF6BDF26EBAE9EC612FFDD2BDCE6BA771),   -- SaurabhSati@123
+  @AdminRole, 0xF6BDF26EBAE9EC612FFDD2BDCE6BA771),   -- SaurabhSati@123
  ('harshpathak@satnamglobal.in', 'harshpathak@satnamglobal.in', 'Harsh Pathak',
-  'Admin', 0x7778DBAD8F90BCCEC515EF0936E33CEE),   -- HarshPathak@584
+  @AdminRole, 0x7778DBAD8F90BCCEC515EF0936E33CEE),   -- HarshPathak@584
  ('yashpathak@satnamglobal.in', 'yashpathak@satnamglobal.in', 'Yash Pathak',
-  'Admin', 0x2081EB143EA9384A7D9A5C9F09420FE9),   -- YashPathak@123
+  @AdminRole, 0x2081EB143EA9384A7D9A5C9F09420FE9),   -- YashPathak@123
  ('msbhardwaj510@gmail.com', 'msbhardwaj510@gmail.com', 'M S Bhardwaj',
-  'Admin', 0x2AA9D0F74F60BC9690626839DD5E69C5),   -- MSBhardwaj@874
+  @AdminRole, 0x2AA9D0F74F60BC9690626839DD5E69C5),   -- MSBhardwaj@874
  ('sushil.kumar@satnamglobal.in', 'sushil.kumar@satnamglobal.in', 'Sushil Kumar',
-  'Admin', 0x63783DC53B444C12BBA75B4717566FD0);   -- Sushil@1986
+  @AdminRole, 0x63783DC53B444C12BBA75B4717566FD0);   -- Sushil@1986
 
 /* --- existing rows: password / active / access update --- */
 UPDATE u

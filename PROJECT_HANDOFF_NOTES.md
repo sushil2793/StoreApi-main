@@ -8,7 +8,7 @@
 - LOCAL UI RUN: `cd "D:/WFM software/StoreUI" && npm start` (ng serve, default `http://localhost:4200`; API ki CORS allow list me 4200 hai)
 - LOCAL UI ENV (dev): `apiUrl: http://localhost:5102/api`, `imageUrl` + `meterPhotoUrl: http://localhost:5102` (environment.prod.ts ko chhedna nahi - production URL wahi rahega)
 - LOCAL DB: `Server=localhost;Database=StoreDB;User Id=sushil;Password=Sushil@123` (API `appsettings.json` -> `DevConnection`)
-# Last updated: 25-Nov-2026 - ADMIN USERS + SUPERADMIN PASSWORD RESET + NSC ROW MANUALLY INSTALLED MARK: 2 nayi SQL files ready (`ADMIN_USERS_CREATE_SQL_NOTES.sql`, `NSC_MARK_INSTALLED_SQL_NOTES.sql`), LOCAL pe run + verify ho chuki hain, PROD RUN USER karega (neeche Session 25-Nov). IMPORTANT FACT: NSC install status **automatic update NAHI** hota.
+# Last updated: 25-Nov-2026 - ADMIN USERS + SUPERADMIN PASSWORD RESET + NSC ROW MANUALLY INSTALLED MARK: 2 nayi SQL files ready (`ADMIN_USERS_CREATE_SQL_NOTES.sql`, `NSC_MARK_INSTALLED_SQL_NOTES.sql`), LOCAL pe run + verify ho chuki hain, PROD RUN USER karega (neeche Session 25-Nov). IMPORTANT FACT: NSC install status **automatic update NAHI** hota. SIDEBAR: Admin login pe kam menu dikhta hai kyunki UI role-string se `adminMenu` chunta hai (`superadminMenu` nahi) - fix = `ADMIN_USERS_CREATE_SQL_NOTES.sql` me `@AdminRole='Superadmin'` (DB-only, instant), details Session 25-Nov section E.
 # Last updated: 24-Nov-2026 - NEW SERVICE CONNECTION AUTO SYNC **PROD DONE + VERIFIED**: Hangfire recurring job `NSC-SyncFromWfm` (cron `0 */12 * * *` UTC = 05:30/17:30 IST) + startup pe ek immediate run; prod failure ka root cause WFM URL tha (IIS se `hesapi.mizopower.com:6011` blocked) -> `WfmUrl` ab `http://localhost:6005/api/wfm/getMeterReplacementData`; prod pe Sync 200 ("0 new, 1 updated") aur List me 1 row. **DB change NAHI**. PENDING: `StoreService.cs` ka doosra 6011 URL (`getnsc/accountId`) — wo alag endpoint hai, prod pe wahi network error dega. Neeche Session 24-Nov.
 # Last updated: 23-Nov-2026 - NEW SERVICE CONNECTION: export KWH+KVAH readings save, kisi bhi survey table me meter detail nahi (ExistingReturnMeter/CSM.MeterNo+MeterType/SRM.MeterNo+MeterType NULL), install form checkbox-click modal popup + scroll. SQL+API+UI local done, build 0 errors. USER NE AAJ PROD DEPLOY NAHI KIYA — KAL KAREGA, poora checklist Session [M] me (SQL -> API -> UI + test).
 # Last updated: 21-Nov-2026 - NEW SERVICE CONNECTION: WFM bulk API (getMeterReplacementData) + naya staging table + install-status column + single install API (6 tables ek transaction me) + web page ka PLAN LIKH DIYA. CODE/DB ME ABHI KUCH CHANGE NAHI KIYA (user ne "pahle kuch change nahi karna" bola tha). Neeche Session 21-Nov.
@@ -1991,6 +1991,27 @@ kar do + SQL do; (3) batao ye automatic hota hai ya nahi (pehle user ne manually
 1. `ADMIN_USERS_CREATE_SQL_NOTES.sql` (pehle `@SetRole` decide karo) -> 2. users se login test (SQL ke baad purana JWT/localStorage invalid - dobara login) -> 3. `NSC_MARK_INSTALLED_SQL_NOTES.sql` (meter serial verify karo) -> 4. verify query.
 - Koi build/deploy/restart nahi chahiye - dono pure SQL hain.
 
-### E. GIT
+### E. SIDEBAR ISSUE - Admin login pe kam menu dikhta hai (ROOT CAUSE + 2 OPTIONS)
+- User complaint: `sushil.kumar@satnamglobal.in` se login kiya to sidebar me Superadmin ke muqable kam items.
+- ROOT CAUSE (UI code, `localhost:4200` ke served `main.js` se verify kiya): sidebar aur route guard role **string** se menu chunte hain -
+  `RoleEnum.Superadmin -> superadminMenu` (63 items), `RoleEnum.Admin -> adminMenu` (60 items). Koi DB permission table use NAHI hota
+  (`Permissions` table DB me hai par backend me kahin use nahi hoti - empty hai).
+- Admin ke paas jo NAHI hai (Superadmin me hai):
+  * User Management -> **Admin User List** (`/user/adminuser`)
+  * MDM/UBS -> Tamper Alert, Meter Network Received, Meter Network Replacement (NSC SIM), **NSC** (`/manage-meter/new-service-connection`),
+    Master Success Data, Master Error Data, WFM PUSH Data, Meters Replacements
+  * Meter Info -> Meter Summery (`/user/metersummery`); Data Management -> Change Entity (`/master/dataupload`);
+    Update Data -> Consumer Survey Update (`/meter/surveyupdate`)
+- DOOSRA (alag) issue: dbo.GET_USER_ID sirf 'Superadmin'/'SurveyInspect' ko full data-scope deta hai - Admin ko 0 rows/counts.
+  Fix ready tha par file delete ho gayi: `ADMIN_FULL_ACCESS_SQL_NOTES.sql` (CREATE OR ALTER GET_USER_ID, Admin bhi full scope).
+- OPTION A (recommended, DB-only, INSTANT, koi deploy nahi): `ADMIN_USERS_CREATE_SQL_NOTES.sql` me
+  `DECLARE @AdminRole varchar(20) = 'Admin'` -> `'Superadmin'` kar do. Isse sidebar + data-scope dono ek saath theek
+  (Superadmin bypass pehle se DONO jagah hai). Trade-off: ye users asli Superadmin ban jayenge (Admin User List, user create/reset sab).
+- OPTION B (Admin role hi rahe, sirf menu badhe): UI me `src/app/Shared/layout/menu.ts` ka `adminMenu` ko `superadminMenu` jaisa
+  kar dena -> UI rebuild + prod dist copy. Par data-scope ke liye tab `ADMIN_FULL_ACCESS_SQL_NOTES.sql` (GET_USER_ID) alag se chalana padega.
+- LOCAL TEST (25-Nov): sushil.kumar ka Roletype `Superadmin` karke login -> API response `"role":"Superadmin"` (yani UI superadminMenu render karega).
+  Local DB me sushil abhi Superadmin chhoda gaya hai taaki user refresh karke sidebar verify kar sake - wapas karna ho to script `@AdminRole='Admin'` se dobara chala do.
+
+### F. GIT
 - Is session ka commit: NSC feature code (`Program.cs` DI + Hangfire recurring, `appsettings.json` `NscSyncCron`, naye `NewServiceConnection` service/viewmodel/controller), nayi SQL notes files, deploy notes aur ye handoff notes.
 - Source nahi hain isliye commit me nahi: `new service connection/*.xlsx` (user ke sample data, untracked) aur `SmartMeterAdmin/wwwroot/NewServiceConnection/*.jpeg` (test uploads, `.gitignore` me add kiye). `*.binlog` bhi ab ignore hai.
