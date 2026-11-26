@@ -185,7 +185,7 @@ app.UseHangfireDashboard("/smartmeter/job-dashboard", new DashboardOptions
         new HangfireCustomBasicAuthenticationFilter
         {
             User="Superadmin",
-            Pass="P@ssword123"
+            Pass="P@ssword4321"
         }
     }
 });

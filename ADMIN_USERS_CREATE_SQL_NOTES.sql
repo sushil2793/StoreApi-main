@@ -31,6 +31,13 @@
    NOTE: @SetRole = 0 karo to Roletype touch nahi hoga (sirf password /
    active / access set hoga). Agar in users ko Superadmin hi rakhna hai
    to @SetRole = 0 kar dena.
+
+   >>> FUTURE ME NAYA ADMIN ADD KARNA HO: is file me user add na karo,
+       ADMIN_USER_ADD.ps1 use karo - 3 value do (UserName, Password, Role)
+       aur password encryption + idempotent insert/update + verify sab
+       khud ho jayega:
+         powershell -ExecutionPolicy Bypass -File ADMIN_USER_ADD.ps1 `
+             -UserName 'new@satnamglobal.in' -Password 'Pass@123' -Role Admin
    ===================================================================== */
 
 SET NOCOUNT ON;

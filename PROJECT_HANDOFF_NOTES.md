@@ -2012,6 +2012,20 @@ kar do + SQL do; (3) batao ye automatic hota hai ya nahi (pehle user ne manually
 - LOCAL TEST (25-Nov): sushil.kumar ka Roletype `Superadmin` karke login -> API response `"role":"Superadmin"` (yani UI superadminMenu render karega).
   Local DB me sushil abhi Superadmin chhoda gaya hai taaki user refresh karke sidebar verify kar sake - wapas karna ho to script `@AdminRole='Admin'` se dobara chala do.
 
-### F. GIT
+### F. FUTURE ADMIN ADD - `ADMIN_USER_ADD.ps1` (naya user add karne ka proper way)
+- `ADMIN_USERS_CREATE_SQL_NOTES.sql` fixed list hai (ek baar ke users). Naye admin ke liye repo root ka `ADMIN_USER_ADD.ps1` use karo -
+  bas 3 value do: `-UserName`, `-Password`, `-Role` (Admin|Superadmin). FullName/Email optional (khaali chhodo to UserName se auto).
+- Script andar se: (1) `CryptoUtility` jaisa TripleDES (CBC/PKCS7, key 1..24, IV 65,110,68,26,69,178,200,219) se password hex banata hai,
+  (2) idempotent SQL banata hai - user mile to UPDATE (password/role/email/access/active), na mile to INSERT,
+  (3) SQL console par print karta hai (SSMS me paste), (4) `-Execute` lagao to seedha DB par chala deta hai + verify row dikhata hai,
+  (5) `-OutFile x.sql` se SQL file save.
+- Prod: `powershell -ExecutionPolicy Bypass -File ADMIN_USER_ADD.ps1 -UserName 'x@y.in' -Password 'Pass@123' -Role Admin` -> printed SQL prod DB par run.
+- Local apply: same command + `-Execute -SqlUser sushil -SqlPassword 'Sushil@123'` (`-SqlUser` na do to Windows Auth).
+- VERIFIED (25-Nov, local): `P@ssword4321` ka hex `0xB9D70A20403C8B8A368C2B588FE77AFC` nikla (known value se match);
+  test user `buffy.testadmin@satnamglobal.in` pehle INSERT (UserID 623, role Superadmin) phir UPDATE (role Admin, same pwd hex) hua;
+  usi plain password se `POST /api/Account/Login` -> `Login Successfully, role=Admin`. Test row delete kar diya gaya.
+- Dhyan: Role change hone par purana JWT/localStorage invalid hai - user ko dobara login karna hoga.
+
+### G. GIT
 - Is session ka commit: NSC feature code (`Program.cs` DI + Hangfire recurring, `appsettings.json` `NscSyncCron`, naye `NewServiceConnection` service/viewmodel/controller), nayi SQL notes files, deploy notes aur ye handoff notes.
 - Source nahi hain isliye commit me nahi: `new service connection/*.xlsx` (user ke sample data, untracked) aur `SmartMeterAdmin/wwwroot/NewServiceConnection/*.jpeg` (test uploads, `.gitignore` me add kiye). `*.binlog` bhi ab ignore hai.
