@@ -7,6 +7,7 @@ using SmartMeterAdmin.ViewModel.HTCSurvey;
 using System;
 using System.Data.SqlClient;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using SmartMeterAdmin.Services.Dapper_ORM;
 using SmartMeterAdmin.ViewModel.DataTable;
@@ -105,8 +106,18 @@ namespace SmartMeterAdmin.Services.HTCSurvey
         }
         public async Task<IEnumerable<HTCMeterListViewModel>> GetHTCMetersList(AgGridTable model)
         {
-            var parameters = GetAgGridDataFilterParameter(model);
-            return await dapper.ExecuteProcedure<HTCMeterListViewModel>("GETALLHTCMETER", parameters);
+            var parameters = GetAgGridDataFilterParameter(model, true);
+            var htcTask = dapper.ExecuteProcedure<HTCMeterListViewModel>("GETALLHTCMETER", parameters);
+            var feederTask = dapper.ExecuteProcedure<FeederMeterListViewModel>("GETALLFEEDERMETER", parameters);
+            await Task.WhenAll(htcTask, feederTask);
+
+            var rows = htcTask.Result.ToList();
+            var existingIds = new HashSet<string>(rows.Select(x => x.ConsumerId), StringComparer.OrdinalIgnoreCase);
+            var consumerRows = feederTask.Result
+                .Where(x => ConsumerIdClassifier.IsNumericConsumerId(x.ConsumerId) && !existingIds.Contains(x.ConsumerId))
+                .Select(ConsumerIdClassifier.ToHtcSurvey);
+            rows.AddRange(consumerRows);
+            return ConsumerIdClassifier.Page(rows, model.PageNumber, model.Length);
         }
         
         public async Task SyncHTC(int userid)
@@ -118,15 +129,15 @@ namespace SmartMeterAdmin.Services.HTCSurvey
         }
 
       
-        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model)
+        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model, bool fetchAll = false)
         {
             var parameters = new DynamicParameters();
             parameters.Add("@FromDate", model.FromDate);
             parameters.Add("@ToDate", model.ToDate);
             parameters.Add("@SearchColumn", model.SearchColumn);
             parameters.Add("@SearchValue", model.SearchValue);
-            parameters.Add("@PageNumber", model.PageNumber);
-            parameters.Add("@RecordLength", model.Length);
+            parameters.Add("@PageNumber", fetchAll ? 0 : model.PageNumber);
+            parameters.Add("@RecordLength", fetchAll ? -1 : model.Length);
             parameters.Add("@USERID", model.UserId);
             parameters.Add("@ROLETYPE", model.RoleType);
             return parameters;

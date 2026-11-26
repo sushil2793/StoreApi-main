@@ -135,7 +135,26 @@ namespace SmartMeterAdmin.Services.Survey
             var parameters = new DynamicParameters();
             parameters.Add("@USERID", userId);
             parameters.Add("@ROLETYPE", roleType);
-            return await dapper.ExecuteProcedureFirstOrDefault<SurveyDashboardCount>("GET_SURVEY_COUNT_WEB", parameters);
+
+            var data = await dapper.ExecuteProcedureFirstOrDefault<SurveyDashboardCount>("GET_SURVEY_COUNT_WEB", parameters);
+            if (data == null)
+                return data;
+
+            string numericQuery = @"
+                SELECT
+                    ISNULL(SUM(1), 0) AS TotalFeederSurvey,
+                    ISNULL(SUM(CASE WHEN CONVERT(DATE, FS.CreatedDate) = CONVERT(DATE, GETDATE()) THEN 1 ELSE 0 END), 0) AS TodayFeederSurvey
+                FROM FeederSurvey FS
+                INNER JOIN FeederConsumer CS ON CS.ConsumerId = FS.ConsumerId
+                LEFT JOIN Users SU ON SU.UserId = @USERID AND CS.SubDivisionName = SU.UserName
+                WHERE FS.ConsumerId IS NOT NULL AND FS.ConsumerId NOT LIKE '%[^0-9]%'
+                  AND ((@ROLETYPE = 'Superadmin' OR @ROLETYPE = 'SurveyInspect')
+                       OR (@ROLETYPE = 'Subdivision' AND SU.UserID IS NOT NULL)
+                       OR FS.UserId IN (SELECT * FROM GET_USER_ID(@USERID, @ROLETYPE)))";
+            var moved = await dapper.GetFirstOrDefaultAsync<SurveyDashboardCount>(numericQuery, parameters);
+            data.TotalFeederSurvey -= moved.TotalFeederSurvey;
+            data.TodayFeederSurvey -= moved.TodayFeederSurvey;
+            return data;
         }
 
         private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model)

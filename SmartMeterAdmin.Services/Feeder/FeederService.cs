@@ -115,8 +115,10 @@ namespace SmartMeterAdmin.Services.Feeder
         }
         public async Task<IEnumerable<FeederMeterListViewModel>> GetFeederMetersList(AgGridTable model)
         {
-            var parameters = GetAgGridDataFilterParameter(model);
-            return await dapper.ExecuteProcedure<FeederMeterListViewModel>("GETALLFEEDERMETER", parameters);
+            var parameters = GetAgGridDataFilterParameter(model, true);
+            var rows = await dapper.ExecuteProcedure<FeederMeterListViewModel>("GETALLFEEDERMETER", parameters);
+            var utilityRows = rows.Where(x => !ConsumerIdClassifier.IsNumericConsumerId(x.ConsumerId)).ToList();
+            return ConsumerIdClassifier.Page(utilityRows, model.PageNumber, model.Length);
         }
         public async Task<IEnumerable<FeederMeterListViewModel>> GetFeederDataList(string role, int userid, AgGridTable model)
         {
@@ -171,15 +173,15 @@ namespace SmartMeterAdmin.Services.Feeder
         }
 
        
-        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model)
+        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model, bool fetchAll = false)
         {
             var parameters = new DynamicParameters();
             parameters.Add("@FromDate", model.FromDate);
             parameters.Add("@ToDate", model.ToDate);
             parameters.Add("@SearchColumn", model.SearchColumn);
             parameters.Add("@SearchValue", model.SearchValue);
-            parameters.Add("@PageNumber", model.PageNumber);
-            parameters.Add("@RecordLength", model.Length);
+            parameters.Add("@PageNumber", fetchAll ? 0 : model.PageNumber);
+            parameters.Add("@RecordLength", fetchAll ? -1 : model.Length);
             parameters.Add("@USERID", model.UserId);
             parameters.Add("@ROLETYPE", model.RoleType);
             return parameters;

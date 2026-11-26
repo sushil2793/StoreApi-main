@@ -193,6 +193,8 @@ namespace SmartMeterAdmin.Services.Meter
             parameters.Add("@MeterPhotoWithKWH", string.IsNullOrEmpty(model.MeterPhotoWithKWHUrl) ? null : model.MeterPhotoWithKWHUrl);
             parameters.Add("@OldMeterStatusAtInstallation", string.IsNullOrEmpty(model.OldMeterStatusAtInstallation) ? null : model.OldMeterStatusAtInstallation);
             parameters.Add("@CtRatio", string.IsNullOrEmpty(model.CtRatio) ? null : model.CtRatio);
+            parameters.Add("@LineCTRatio", string.IsNullOrEmpty(model.LineCTRatio) ? null : model.LineCTRatio);
+            parameters.Add("@LinePTRatio", string.IsNullOrEmpty(model.LinePTRatio) ? null : model.LinePTRatio);
             parameters.Add("@UserId", userId);
 
             return await _dapper.ExecuteProcedureFirstOrDefault<string>("UpdateHTCNewMeterDetails", parameters);
@@ -212,8 +214,18 @@ namespace SmartMeterAdmin.Services.Meter
 
         public async Task<IEnumerable<HTCNewMeterRenderViewModel>> GetAllNewHTCMeterRender(AgGridTable model)
         {
-            var parameters = GetAgGridDataFilterParameter(model);
-            return await _dapper.ExecuteProcedure<HTCNewMeterRenderViewModel>("GetAllHTCNewMeterRender", parameters);
+            var parameters = GetAgGridDataFilterParameter(model, true);
+            var htcTask = _dapper.ExecuteProcedure<HTCNewMeterRenderViewModel>("GetAllHTCNewMeterRender", parameters);
+            var feederTask = _dapper.ExecuteProcedure<FeederNewMeterRenderViewModel>("GetAllFeederNewMeterRender", parameters);
+            await Task.WhenAll(htcTask, feederTask);
+
+            var rows = htcTask.Result.ToList();
+            var existingIds = new HashSet<string>(rows.Select(x => x.ConsumerId), StringComparer.OrdinalIgnoreCase);
+            var consumerRows = feederTask.Result
+                .Where(x => ConsumerIdClassifier.IsNumericConsumerId(x.ConsumerId) && !existingIds.Contains(x.ConsumerId))
+                .Select(ConsumerIdClassifier.ToHtcNewMeter);
+            rows.AddRange(consumerRows);
+            return ConsumerIdClassifier.Page(rows, model.PageNumber, model.Length);
         }
         public async Task<HTCNewMeterRenderViewModel> GetHTCMeterDetails(string consumerId)
         {
@@ -444,8 +456,10 @@ namespace SmartMeterAdmin.Services.Meter
         }
         public async Task<IEnumerable<FeederNewMeterRenderViewModel>> GetAllNewFeederMeterRender(AgGridTable model)
         {
-            var parameters = GetAgGridDataFilterParameter(model);
-            return await _dapper.ExecuteProcedure<FeederNewMeterRenderViewModel>("GetAllFeederNewMeterRender", parameters);
+            var parameters = GetAgGridDataFilterParameter(model, true);
+            var rows = await _dapper.ExecuteProcedure<FeederNewMeterRenderViewModel>("GetAllFeederNewMeterRender", parameters);
+            var utilityRows = rows.Where(x => !ConsumerIdClassifier.IsNumericConsumerId(x.ConsumerId)).ToList();
+            return ConsumerIdClassifier.Page(utilityRows, model.PageNumber, model.Length);
         }
         public async Task<FeederNewMeterRenderViewModel> GetFeederMeterDetails(string consumerId)
         {
@@ -540,7 +554,27 @@ namespace SmartMeterAdmin.Services.Meter
             parameters.Add("@USERID", userId);
             parameters.Add("@ROLETYPE", roleType);
 
-            return await _dapper.ExecuteProcedureFirstOrDefault<NewMeterDashboardCount>("GET_NEWMETER_COUNT_WEB", parameters);
+            var data = await _dapper.ExecuteProcedureFirstOrDefault<NewMeterDashboardCount>("GET_NEWMETER_COUNT_WEB", parameters);
+            if (data == null)
+                return data;
+
+            string movedQuery = @"
+                SELECT
+                    ISNULL(SUM(1), 0) AS TotalFeederNewMeter,
+                    ISNULL(SUM(CASE WHEN CONVERT(DATE, FNMD.InstallationDateTime) = CONVERT(DATE, GETDATE()) THEN 1 ELSE 0 END), 0) AS TodayFeederNewMeter
+                FROM FeederNewMeterDetails FNMD
+                INNER JOIN FeederConsumer CS ON CS.ConsumerId = FNMD.ConsumerId
+                LEFT JOIN Users SU ON SU.UserId = @USERID AND CS.SubDivisionName = SU.UserName
+                WHERE FNMD.ConsumerId IS NOT NULL AND FNMD.ConsumerId NOT LIKE '%[^0-9]%'
+                  AND ((@ROLETYPE = 'Superadmin' OR @ROLETYPE = 'SurveyInspect')
+                       OR (@ROLETYPE = 'Subdivision' AND SU.UserID IS NOT NULL)
+                       OR FNMD.UserID IN (SELECT * FROM GET_USER_ID(@USERID, @ROLETYPE)))";
+            var moved = await _dapper.GetFirstOrDefaultAsync<NewMeterDashboardCount>(movedQuery, parameters);
+            data.TotalFeederNewMeter -= moved.TotalFeederNewMeter;
+            data.TodayFeederNewMeter -= moved.TodayFeederNewMeter;
+            data.TotalHTCNewMeter += moved.TotalFeederNewMeter;
+            data.TodayHTCNewMeter += moved.TodayFeederNewMeter;
+            return data;
         }
 
         public async Task UpdateHesStatus(string areaType, string areaValue, string status)
@@ -747,15 +781,15 @@ namespace SmartMeterAdmin.Services.Meter
             }
         }
 
-        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model)
+        private static DynamicParameters GetAgGridDataFilterParameter(AgGridTable model, bool fetchAll = false)
         {
             var parameters = new DynamicParameters();
             parameters.Add("@FromDate", model.FromDate);
             parameters.Add("@ToDate", model.ToDate);
             parameters.Add("@SearchColumn", model.SearchColumn);
             parameters.Add("@SearchValue", model.SearchValue);
-            parameters.Add("@PageNumber", model.PageNumber);
-            parameters.Add("@RecordLength", model.Length);
+            parameters.Add("@PageNumber", fetchAll ? 0 : model.PageNumber);
+            parameters.Add("@RecordLength", fetchAll ? -1 : model.Length);
             parameters.Add("@USERID", model.UserId);
             parameters.Add("@ROLETYPE", model.RoleType);
             return parameters;
