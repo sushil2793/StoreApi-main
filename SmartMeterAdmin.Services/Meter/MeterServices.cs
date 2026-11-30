@@ -498,6 +498,7 @@ namespace SmartMeterAdmin.Services.Meter
             parameters.Add("@OldReadingKWH", FeederNewMeterDetails.OldReadingKWH);
             parameters.Add("@OldReadingKVAH", FeederNewMeterDetails.OldReadingKVAH);
             parameters.Add("@OldReadingKVA", FeederNewMeterDetails.OldReadingKVA);
+            parameters.Add("@NewSmartMeterSrNo", FeederNewMeterDetails.NewSmartMeterSrNo);
             parameters.Add("@InitialReadingKWH", FeederNewMeterDetails.InitialReadingKWH);
             parameters.Add("@InitialReadingKVAH", FeederNewMeterDetails.InitialReadingKVAH);
             parameters.Add("@InitialReadingKVA", FeederNewMeterDetails.InitialReadingKVA);

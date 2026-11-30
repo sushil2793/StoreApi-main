@@ -19,7 +19,7 @@ namespace SmartMeterAdmin.Services.Store
         Task AcceptProductionMeter(ListOfMeterNumber request);
         Task IssueProductionMeter(ListOfMeterNumber request);
         Task UpdateReturnMeter(string areaType, string areaValue);
-        Task DeleteDataWithBackupProcedure(string actionType, List<string> keyValues, string deletedBy);
+        Task DeleteDataWithBackupProcedure(string actionType, List<string> keyValues, string deletedBy, string reason);
 
         Task<IEnumerable<ContractorSummaryDto>> GetContractorData(int userId, string roleType);
         Task<JsonElement?> GetMeterReplacementDataDynamicAsync(string accountId);
@@ -44,7 +44,8 @@ namespace SmartMeterAdmin.Services.Store
              string oldInitialNetMeterImportReadingKVAH,
              string oldInitialNetMeterExportReadingKVAH,
              string oldMeterPhotoUrl,
-             string newMeterPhotoUrl
+             string newMeterPhotoUrl,
+             int userId
             );
 
 

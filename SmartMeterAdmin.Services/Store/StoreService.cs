@@ -106,7 +106,7 @@ namespace SmartMeterAdmin.Services.Store
             await dapper.ExecuteProcedure("UPDATE_RETURN_METER", parameters);
         }
 
-        public async Task DeleteDataWithBackupProcedure(string actionType, List<string> keyValues, string deletedBy)
+        public async Task DeleteDataWithBackupProcedure(string actionType, List<string> keyValues, string deletedBy, string reason)
         {
             var table = new DataTable();
             table.Columns.Add("KeyValue", typeof(string));
@@ -120,6 +120,7 @@ namespace SmartMeterAdmin.Services.Store
             parameters.Add("@ActionType", actionType);
             parameters.Add("@KeyValues", table.AsTableValuedParameter("TVP_KeyValues"));
             parameters.Add("@DeletedBy", deletedBy);
+            parameters.Add("@Reason", string.IsNullOrWhiteSpace(reason) ? null : reason.Trim());
 
             await dapper.ExecuteProcedure("DELETE_DATA_WITH_BACKUP_MULTIPLE_TABLES", parameters);
         }
@@ -347,7 +348,8 @@ namespace SmartMeterAdmin.Services.Store
     string oldInitialNetMeterImportReadingKVAH,
     string oldInitialNetMeterExportReadingKVAH,
     string oldMeterPhotoUrl,
-    string newMeterPhotoUrl)
+    string newMeterPhotoUrl,
+    int userId)
         {
             var parameters = new DynamicParameters();
 
@@ -364,6 +366,7 @@ namespace SmartMeterAdmin.Services.Store
             parameters.Add("@OldInitialNetMeterExportReadingKVAH", oldInitialNetMeterExportReadingKVAH);
             parameters.Add("@OldMeterPhoto", oldMeterPhotoUrl);
             parameters.Add("@NewMeterPhoto", newMeterPhotoUrl);
+            parameters.Add("@UserID", userId);
 
             await dapper.ExecuteProcedure(
                 "UPDATE_REPLACEMENT_METER",

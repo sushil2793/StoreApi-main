@@ -171,7 +171,8 @@ namespace SmartMeterAdmin.Controllers
             await store.DeleteDataWithBackupProcedure(
                 request.ActionType,
                 request.KeyValues,
-                request.DeletedBy
+                request.DeletedBy,
+                request.Reason
             );
 
             return Ok(jsonResponseFromat.JsonMessage(true, "Data deleted successfully"));
@@ -389,7 +390,8 @@ namespace SmartMeterAdmin.Controllers
                     request.OldinitialNetMeterImportReadingKVAH,
                     request.OldinitialNetMeterExportReadingKVAH,
                     oldMeterPhotoUrl,
-                    newMeterPhotoUrl
+                    newMeterPhotoUrl,
+                    User.Identity.GetUserId()
                 );
 
                 return Ok(new
