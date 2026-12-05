@@ -21,6 +21,15 @@ namespace SmartMeterAdmin.Services.DT
         private readonly IDapper dapper;
         private readonly IConfiguration configuration;
 
+        static DTService()
+        {
+            SqlMapper.SetTypeMap(typeof(DTDetails), new CustomPropertyTypeMap(
+                typeof(DTDetails),
+                (type, columnName) => string.Equals(columnName, "MeterPhoto", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : type.GetProperties().FirstOrDefault(p => string.Equals(p.Name, columnName, StringComparison.OrdinalIgnoreCase))));
+        }
+
         public DTService(IDapper dapper, IConfiguration configuration)
         {
             this.dapper = dapper;
