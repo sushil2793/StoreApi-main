@@ -40,6 +40,7 @@ namespace SmartMeterAdmin.ViewModel.MeterViewModel
         public string ConnectionStatus { get; set; }
         public string District { get; set; }
         public string ContractorName { get; set; }
+        public string ReplacementCode { get; set; }
 
     }
 }

@@ -25,12 +25,12 @@
 - SQL notes: repo root `DELETE_REASON_SQL_NOTES.sql` (idempotent). User ke DB restore ke baad bhi DeleteReason column + proc `@Reason` param present verified - restore ne change preserve kiya.
 - SQL Server hang (paging/lock, delete queries) local pe service restart se resolve hua; **permanent memory settings pending** (OPEN ITEMS dekho).
 
-## OPEN ITEMS / PENDING (as of 30-Nov-2026)
-1. **Delete-archive plan (deferred)**: saare delete flows ko `DELETE_DATA_WITH_BACKUP_MULTIPLE_TABLES`/BackupTable upgrade + restore-archive par shift karna. User ne 29-Nov ko bola tha "isko rahne do kal dekhte hai" - abhi start nahi hua. (Isme old-meter-list/new/old meter delete endpoints ka inventory bhi pending hai.)
-2. **SQL Server permanent memory fix**: abhi sirf service restart kiya tha. Prod pe `max server memory` set, `Lock Pages in Memory` grant, RAM 8GB upgrade - recommended, abhi applied nahi.
-3. **DT/DTC new-meter edit 500 risk**: 27-Nov FEEDER fix ke baad bhi `update-dtnewmeter`/`update-dtcnewmeter` me same casing/NULL-reading pattern maujood hai (user ne sirf FEEDER report kiya tha) - abhi fix nahi kiya.
-4. **Delete Reason UI prod deploy**: API/DB to deploy ho gaya; agar 17 components ka UI prod build deploy nahi hua to reason modal prod pe nahi dikhega - confirm kar lo.
-5. Feeder 27-Nov fix prod deploy assumed done (28-Nov) - prod proc + DLL ek baar verify kar lena.
+## OPEN ITEMS / PENDING (as of 30-Nov-2026, user update)
+1. ~~Delete-archive plan~~ CLOSED/deferred by user (30-Nov: "sab ho gya hai") - jab dobara bole tab start karna. (Old-meter-list/new/old meter delete endpoints inventory bhi isi ke saath.)
+2. ~~SQL Server permanent memory fix~~ user ne 30-Nov ko sab done confirm kiya (agar dobara paging/hang aaye to `max server memory` / Lock Pages / RAM check karna).
+3. **DT/DTC new-meter edit 500 risk (ONLY OPEN ITEM)**: `update-dtnewmeter`/`update-dtcnewmeter` me FEEDER wala same casing/NULL-reading pattern maujood hai - abhi fix nahi kiya (user ne 30-Nov ko bhi acknowledge kiya).
+4. ~~Delete Reason UI prod deploy~~ done (user confirmed 30-Nov).
+5. ~~Feeder 27-Nov fix prod verify~~ **VERIFIED DONE by user (30-Nov)**.
 
 # Last updated: 27-Nov-2026 - FEEDER NEW METER EDIT 500 FIX (LOCAL DONE + VERIFIED, PROD DEPLOY KAL 28-Nov-2026 - USER KAREGA)
 - LIVE issue: FEEDER edit form se koi bhi change (Line CT/PT Ratio etc.) save karne par 500 / SQL 515 "Cannot insert the value NULL into column 'OldReadingKWH'".
