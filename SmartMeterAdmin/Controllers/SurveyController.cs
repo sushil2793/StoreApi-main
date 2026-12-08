@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartMeterAdmin.Infrastructure.Helpers;
+using SmartMeterAdmin.Middleware;
 using SmartMeterAdmin.Services.Survey;
 using SmartMeterAdmin.ViewModel.Survey;
 using System;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Microsoft.Extensions.Logging;
 using SmartMeterAdmin.ViewModel.DataTable;
 using SmartMeterAdmin.ViewModel.Feeder;
@@ -257,6 +259,64 @@ namespace SmartMeterAdmin.Controllers
             roleType = string.IsNullOrEmpty(roleType) ? User.Identity.GetUserRoleName() : roleType; 
             var data = await survey.GetSurveyDashboardCount(roleType, userId);
             return Ok(jsonResponseFromat.JsonMessage(true, DataDetails, data));
+        }
+
+        [HttpDelete]
+        [Route("DeleteSurveyRecord")]
+        public async Task<IActionResult> DeleteSurveyRecord(string consumerId)
+        {
+            return await DeleteRecordInternal(consumerId);
+        }
+
+        [HttpPost]
+        [Route("DeleteSurveyRecord")]
+        [ActionName("DeleteSurveyRecord")]
+        public async Task<IActionResult> DeleteSurveyRecordPost([FromBody] JObject payload)
+        {
+            return await DeleteRecordInternal(ExtractConsumerId(payload));
+        }
+
+        private static string ExtractConsumerId(JObject payload)
+        {
+            if (payload == null) return null;
+            foreach (var key in new[] { "consumerId", "ConsumerId", "consumerid" })
+            {
+                var value = payload[key]?.ToString();
+                if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+            foreach (var key in new[] { "ids", "ID", "Id", "KeyValues", "keyValues" })
+            {
+                var token = payload[key];
+                if (token == null) continue;
+                if (token is JArray array)
+                {
+                    var values = array.Select(t => t.ToString()).Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
+                    if (values.Length > 0) return string.Join(",", values);
+                }
+                else
+                {
+                    var value = token.ToString();
+                    if (!string.IsNullOrWhiteSpace(value)) return value;
+                }
+            }
+            return null;
+        }
+
+        private async Task<IActionResult> DeleteRecordInternal(string consumerId)
+        {
+            var role = User.Identity.GetUserRoleName();
+            if (role != "Superadmin" && role != "Admin" && role != "SurveyInspect")
+                return Ok(jsonResponseFromat.JsonMessage(false, "Access denied."));
+
+            if (string.IsNullOrWhiteSpace(consumerId))
+                return Ok(jsonResponseFromat.JsonMessage(false, "ConsumerId is required."));
+
+            HttpContext.Items[AuditLogActionFilter.EntityIdItemKey] = consumerId;
+            HttpContext.Items[AuditLogActionFilter.DescSuffixItemKey] = $" | ConsumerId: {consumerId}";
+
+            var deletedBy = User.Identity.Name ?? User.Identity.GetUserId().ToString();
+            await survey.DeleteSurveyRecord(consumerId, deletedBy);
+            return Ok(jsonResponseFromat.JsonMessage(true, "Deleted Successfully"));
         }
 
         [AutomaticRetry(Attempts = 0)]

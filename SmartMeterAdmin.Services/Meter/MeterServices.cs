@@ -296,7 +296,8 @@ namespace SmartMeterAdmin.Services.Meter
             parameters.Add("@OldMeterReadingCumKWH", model.OldMeterReadingCumKWH);
             parameters.Add("@LineCTRatio", model.LineCTRatio);
             parameters.Add("@LinePTRatio", model.LinePTRatio);
-            
+            parameters.Add("@UserId", userId);
+
             return await _dapper.ExecuteProcedureFirstOrDefault<string>("UpdateDTCNewMeterDetails", parameters);
         }
 

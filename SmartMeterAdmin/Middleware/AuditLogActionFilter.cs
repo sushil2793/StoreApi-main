@@ -86,7 +86,7 @@ namespace SmartMeterAdmin.Middleware
                     UserName = isAuthenticated ? GetClaim(http, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name") : TryGetLoginName(context),
                     FullName = isAuthenticated ? GetClaim(http, "Name") : null,
                     RoleType = role,
-                    Action = ResolveAction(httpMethod, actionName, executed.Result),
+                    Action = ResolveAction(httpMethod, actionName, executed.Result, context),
                     Module = controllerName,
                     ActionName = actionName,
                     EntityID = http.Items.ContainsKey(EntityIdItemKey)
@@ -129,7 +129,7 @@ namespace SmartMeterAdmin.Middleware
             return null;
         }
 
-        private static string ResolveAction(string httpMethod, string actionName, IActionResult result)
+        private static string ResolveAction(string httpMethod, string actionName, IActionResult result, ActionExecutingContext context)
         {
             var name = actionName.ToLowerInvariant();
 
@@ -140,17 +140,36 @@ namespace SmartMeterAdmin.Middleware
             if (name.Contains("delete") || name.Contains("deactivate")) return "DELETE";
             if (name.Contains("activate")) return "EDIT";
             if (name.Contains("update") || name.Contains("edit") || name.Contains("bulkupdate")) return "EDIT";
+            if (name.Contains("swap") || name.Contains("replace") || name.Contains("reset")) return "EDIT";
             if (name.Contains("save") || name.Contains("create") || name.Contains("add") ||
-                name.Contains("manage") || name.Contains("swap") || name.Contains("replace")) return "CREATE";
-            if (name.Contains("reset")) return "EDIT";
+                name.Contains("manage"))
+            {
+                return HasUpdateActionFlag(context) ? "EDIT" : "CREATE";
+            }
 
             return httpMethod switch
             {
-                "POST" => "CREATE",
+                "POST" => HasUpdateActionFlag(context) ? "EDIT" : "CREATE",
                 "PUT" => "EDIT",
                 "DELETE" => "DELETE",
                 _ => "VIEW"
             };
+        }
+
+        private static bool HasUpdateActionFlag(ActionExecutingContext context)
+        {
+            foreach (var arg in context.ActionArguments.Values)
+            {
+                if (arg == null || arg is string || arg.GetType().IsPrimitive) continue;
+                var prop = arg.GetType().GetProperties()
+                    .FirstOrDefault(p => p.Name.Equals("Action", StringComparison.OrdinalIgnoreCase)
+                                         && p.PropertyType == typeof(string));
+                if (prop == null) continue;
+                var value = prop.GetValue(arg) as string;
+                if (!string.IsNullOrWhiteSpace(value) &&
+                    value.Equals("UPDATE", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         private static string ResolveEntityId(ActionExecutingContext context)
@@ -162,6 +181,20 @@ namespace SmartMeterAdmin.Middleware
                     kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
                 if (match.Key != null && match.Value != null)
                     return match.Value.ToString();
+            }
+
+            // model/data arguments se consumer/meter id nikaalna (edit endpoints)
+            foreach (var arg in context.ActionArguments.Values)
+            {
+                if (arg == null || arg is string || arg.GetType().IsPrimitive) continue;
+                var props = arg.GetType().GetProperties();
+                foreach (var name in new[] { "ConsumerId", "NewConsumerId", "MeterNo", "NewSmartMeterSrNo", "Id", "UserID" })
+                {
+                    var prop = props.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (prop == null) continue;
+                    var value = prop.GetValue(arg);
+                    if (value != null && !string.IsNullOrWhiteSpace(value.ToString())) return value.ToString();
+                }
             }
             return null;
         }

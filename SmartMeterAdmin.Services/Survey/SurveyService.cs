@@ -58,6 +58,14 @@ namespace SmartMeterAdmin.Services.Survey
             return await dapper.ExecuteProcedureFirstOrDefault<SurveyDetails>("GetSurveyDetails", parameters);
         }
 
+        public async Task DeleteSurveyRecord(string consumerId, string deletedBy)
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@ConsumerId", consumerId);
+            parameters.Add("@DeletedBy", deletedBy);
+            await dapper.ExecuteProcedure("DELETE_SURVEY_RECORD_SAFE", parameters);
+        }
+
         public async Task SaveSurveyDetails(SurveyDetails surveyDetails, int userId)
         {
             var parameters = new DynamicParameters();

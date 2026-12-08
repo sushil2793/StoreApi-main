@@ -16,5 +16,6 @@ namespace SmartMeterAdmin.Services.Survey
         Task<IEnumerable<SurveyMeterListViewModel>> GetSurveyUtilityData(string role, int userid, AgGridTable dataTable);
         Task<IEnumerable<SurveyMeterListViewModel>> GetSurveyMetersList(AgGridTable dataTable);
         Task<SurveyDashboardCount> GetSurveyDashboardCount(string roleType, int userId);
+        Task DeleteSurveyRecord(string consumerId, string deletedBy);
     }
 }

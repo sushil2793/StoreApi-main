@@ -14,6 +14,7 @@ namespace SmartMeterAdmin.Services.AuditLog
         Task<IEnumerable<UserActivityLogViewModel>> GetLogs(UserActivityLogFilter filter);
         Task<IEnumerable<UserActivitySummaryViewModel>> GetSummary(DateTime? fromDate, DateTime? toDate);
         Task<IEnumerable<UserActivityTopUserViewModel>> GetTopUsers(DateTime? fromDate, DateTime? toDate);
+        Task PurgeOldLogsAsync();
     }
 
     public class AuditLogger : IAuditLogger
@@ -92,6 +93,12 @@ namespace SmartMeterAdmin.Services.AuditLog
                 gridReader.Read<UserActivitySummaryViewModel>(); // pehla resultset skip
                 return await gridReader.ReadAsync<UserActivityTopUserViewModel>();
             }
+        }
+
+        public async Task PurgeOldLogsAsync()
+        {
+            var parameters = new DynamicParameters();
+            await _dapper.ExecuteProcedure("PURGE_USER_ACTIVITY_LOGS", parameters);
         }
 
         private static string Truncate(string value, int maxLength)

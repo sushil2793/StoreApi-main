@@ -216,6 +216,11 @@ if (string.IsNullOrWhiteSpace(nscSyncCron)) nscSyncCron = "0 */12 * * *";
 RecurringJob.AddOrUpdate<INewServiceConnection>("NSC-SyncFromWfm", s => s.SyncFromWfmAsync(), nscSyncCron);
 BackgroundJob.Enqueue<INewServiceConnection>(s => s.SyncFromWfmAsync());
 
+// Audit: non-important logs sirf 7 din; important EDIT/DELETE/UPLOAD/etc. forever
+var auditPurgeCron = app.Configuration["AuditPurgeCron"];
+if (string.IsNullOrWhiteSpace(auditPurgeCron)) auditPurgeCron = "0 2 * * *";
+RecurringJob.AddOrUpdate<IAuditLogger>("AuditLog-PurgeOldLogs", s => s.PurgeOldLogsAsync(), auditPurgeCron);
+
 // Add custom middleware
 app.UseMiddleware<RequestAccessMiddleware>();
 app.Run();
