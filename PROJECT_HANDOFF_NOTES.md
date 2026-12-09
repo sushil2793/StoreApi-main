@@ -9,6 +9,14 @@
 - LOCAL UI ENV (dev): `apiUrl: http://localhost:5102/api`, `imageUrl` + `meterPhotoUrl: http://localhost:5102` (environment.prod.ts ko chhedna nahi - production URL wahi rahega)
 - LOCAL DB: `Server=localhost;Database=StoreDB;User Id=sushil;Password=Sushil@123` (API `appsettings.json` -> `DevConnection`)
 
+# Last updated: 09-Dec-2026 (night) - GetAllSurveyMeterRender 500 ERROR (FETCH 0 ROWS) FIX (LOCAL TESTED)
+- USER REPORT: Contractor login (`vaibhavsahumz@gmail.com`, user 36) ke baad Swagger se `POST /api/Survey/GetAllSurveyMeterRender` body `{"length":0,"searchColumn":"NewConsumerId","searchValue":"1000000001","roleType":"string","fromDate":...,"toDate":...}` par error.
+- ROOT CAUSE: proc `GETALLSURVEYMETER` me `FETCH NEXT CASE WHEN @RecordLength = -1 THEN 100000000 ELSE @RecordLength END ROWS ONLY` tha - `length=0` aane par SQL error `The number of rows provided for a FETCH clause must be greater then zero.` -> API 500. (Same class jaisa pehle `GETALLSURVEYUTILITYDATA` me fix hua tha.)
+- SECOND BUG (isi curl me): `@FromDate`/`@ToDate` proc me DATE hain aur `CS.CreatedDate <= @ToDate` tha - aaj ke din ki rows (midnight ke baad) exclude ho rahi thi. Curl me aaj ki date thi, isliye fix ke bina data nahi aata.
+- FIX (naya file repo root): `GETALLSURVEYMETER_PAGING_FIX_SQL_NOTES.sql` - idempotent `CREATE OR ALTER dbo.GETALLSURVEYMETER`: `@RecordLength` NULL/0/<-1 -> 500 default, -1 -> All; `@PageNumber` NULL/<0 -> 0; OFFSET/FETCH guarded; `@ToDate` ab `< DATEADD(DAY,1,@ToDate)` (end-of-day inclusive). Role/security/joins/search logic bilkul same. **Prod par ek baar F5** - API DLL/UI deploy ki zaroorat nahi.
+- LOCAL TEST PASS: SQL script EXIT=0 (length=0 aur length=-1 dono 1 row, consumer 1000000001); exact same curl (user 36 Contractor token) -> `200 OK`, `success=True`, `rows=1` (consumer/meter names sahi). Note: body me `roleType:"string"` Swagger placeholder hai; `GET_USER_ID(36,'string')` khud user 36 return karta hai isliye data aa gaya - real UI apna sahi role bhejti hai.
+- RISK NOTE: local DB me abhi bhi kuch procs `@RecordLength` ko guard nahi karte (e.g., `GETALLDTDATA`, `GETALLFEEDERDATA`, `GetNewMeters`, `GetOldMeters`, `GetProductionMeters`, `Get_SIM_DATA_LIST`) - unke endpoints par `length=0` bheja to same 500 aa sakta hai. Abhi sirf reported endpoint fix kiya hai.
+
 # Last updated: 09-Dec-2026 (evening) - SABHI EDIT/UPDATE FIELDS KI HISTORY (AUDIT LOG) - KISI BHI USER/TABLE/FIELD KE CHANGES UI ME (LOCAL TESTED)
 - REQUIREMENT (user ne update kiya): sirf LineCTRatio/LinePTRatio nahi - **SAABHI edit/update fields** ka old -> new history dikhe, kisi bhi user/table/field ke filter ke saath.
 - SQL (naya file repo root): `FIELD_AUDIT_HISTORY_SQL_NOTES.sql` (pehla ratio-only `RATIO_AUDIT_HISTORY_SQL_NOTES.sql` isi me merge/rename ho gaya) - idempotent `CREATE OR ALTER` on top of existing field-level `AUDIT_LOG` (koi naya trigger/table nahi):
