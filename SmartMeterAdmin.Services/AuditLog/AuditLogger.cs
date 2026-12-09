@@ -12,7 +12,9 @@ namespace SmartMeterAdmin.Services.AuditLog
     {
         Task LogAsync(UserActivityLogViewModel entry);
         Task<IEnumerable<UserActivityLogViewModel>> GetLogs(UserActivityLogFilter filter);
-        Task<IEnumerable<RatioAuditHistoryViewModel>> GetRatioHistory(RatioAuditHistoryFilter filter);
+        Task<IEnumerable<FieldAuditHistoryViewModel>> GetFieldHistory(FieldAuditHistoryFilter filter);
+        Task<IEnumerable<FieldAuditColumnViewModel>> GetFieldOptions(string tableName);
+        Task<IEnumerable<FieldAuditTableViewModel>> GetTableOptions();
         Task<IEnumerable<UserActivitySummaryViewModel>> GetSummary(DateTime? fromDate, DateTime? toDate);
         Task<IEnumerable<UserActivityTopUserViewModel>> GetTopUsers(DateTime? fromDate, DateTime? toDate);
         Task PurgeOldLogsAsync();
@@ -74,20 +76,34 @@ namespace SmartMeterAdmin.Services.AuditLog
             return await _dapper.ExecuteProcedure<UserActivityLogViewModel>("GET_USER_ACTIVITY_LOGS", parameters);
         }
 
-        public async Task<IEnumerable<RatioAuditHistoryViewModel>> GetRatioHistory(RatioAuditHistoryFilter filter)
+        public async Task<IEnumerable<FieldAuditHistoryViewModel>> GetFieldHistory(FieldAuditHistoryFilter filter)
         {
-            filter ??= new RatioAuditHistoryFilter();
+            filter ??= new FieldAuditHistoryFilter();
 
             var parameters = new DynamicParameters();
             parameters.Add("@UserID", filter.UserID);
             parameters.Add("@TableName", filter.TableName);
+            parameters.Add("@ColumnName", filter.ColumnName);
             parameters.Add("@Search", filter.Search);
             parameters.Add("@FromDate", filter.FromDate);
             parameters.Add("@ToDate", filter.ToDate);
             parameters.Add("@PageNo", filter.PageNo <= 0 ? 1 : filter.PageNo);
             parameters.Add("@PageSize", filter.PageSize <= 0 ? 50 : Math.Min(filter.PageSize, 5000));
 
-            return await _dapper.ExecuteProcedure<RatioAuditHistoryViewModel>("GET_RATIO_AUDIT_HISTORY", parameters);
+            return await _dapper.ExecuteProcedure<FieldAuditHistoryViewModel>("GET_FIELD_AUDIT_HISTORY", parameters);
+        }
+
+        public async Task<IEnumerable<FieldAuditColumnViewModel>> GetFieldOptions(string tableName)
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@TableName", tableName);
+
+            return await _dapper.ExecuteProcedure<FieldAuditColumnViewModel>("GET_FIELD_AUDIT_COLUMNS", parameters);
+        }
+
+        public async Task<IEnumerable<FieldAuditTableViewModel>> GetTableOptions()
+        {
+            return await _dapper.ExecuteProcedure<FieldAuditTableViewModel>("GET_FIELD_AUDIT_TABLES", new DynamicParameters());
         }
 
         public async Task<IEnumerable<UserActivitySummaryViewModel>> GetSummary(DateTime? fromDate, DateTime? toDate)

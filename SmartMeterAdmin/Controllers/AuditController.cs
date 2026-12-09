@@ -137,20 +137,21 @@ namespace SmartMeterAdmin.Controllers
         }
 
         /// <summary>
-        /// Line CT Ratio / Line PT Ratio ka purana -> naya value history (koi bhi user).
+        /// SABHI edit/update fields ka purana -> naya value history (koi bhi user/table/field).
         /// Source: AUDIT_LOG (field-level audit).
         /// </summary>
-        [HttpGet("GetRatioHistory")]
-        public async Task<IActionResult> GetRatioHistory(int? userId, string tableName, string search,
+        [HttpGet("GetFieldHistory")]
+        public async Task<IActionResult> GetFieldHistory(int? userId, string tableName, string columnName, string search,
             DateTime? fromDate, DateTime? toDate, int pageNo = 1, int pageSize = 50)
         {
             if (!await IsAuthorizedAsync())
                 return Ok(_jsonResponseFromat.JsonMessage(false, "Access denied."));
 
-            var filter = new RatioAuditHistoryFilter
+            var filter = new FieldAuditHistoryFilter
             {
                 UserID = userId > 0 ? userId : null, // 0 = All Users
                 TableName = tableName,
+                ColumnName = columnName,
                 Search = search,
                 FromDate = fromDate,
                 ToDate = toDate,
@@ -158,16 +159,42 @@ namespace SmartMeterAdmin.Controllers
                 PageSize = pageSize
             };
 
-            var rows = (await _auditLogger.GetRatioHistory(filter)).ToList();
+            var rows = (await _auditLogger.GetFieldHistory(filter)).ToList();
             int totalCount = rows.FirstOrDefault()?.TotalCount ?? 0;
 
-            return Ok(_jsonResponseFromat.JsonMessage(true, "Ratio audit history", new
+            return Ok(_jsonResponseFromat.JsonMessage(true, "Field audit history", new
             {
                 totalCount,
                 pageNo = filter.PageNo,
                 pageSize = filter.PageSize,
                 rows
             }));
+        }
+
+        /// <summary>
+        /// Field dropdown ke liye distinct columns (optional table filter).
+        /// </summary>
+        [HttpGet("GetFieldOptions")]
+        public async Task<IActionResult> GetFieldOptions(string tableName)
+        {
+            if (!await IsAuthorizedAsync())
+                return Ok(_jsonResponseFromat.JsonMessage(false, "Access denied."));
+
+            var options = await _auditLogger.GetFieldOptions(tableName);
+            return Ok(_jsonResponseFromat.JsonMessage(true, "Field options", options));
+        }
+
+        /// <summary>
+        /// Table dropdown ke liye distinct tables.
+        /// </summary>
+        [HttpGet("GetTableOptions")]
+        public async Task<IActionResult> GetTableOptions()
+        {
+            if (!await IsAuthorizedAsync())
+                return Ok(_jsonResponseFromat.JsonMessage(false, "Access denied."));
+
+            var options = await _auditLogger.GetTableOptions();
+            return Ok(_jsonResponseFromat.JsonMessage(true, "Table options", options));
         }
 
         [HttpGet("GetSummary")]

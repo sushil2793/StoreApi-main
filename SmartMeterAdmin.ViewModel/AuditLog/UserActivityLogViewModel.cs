@@ -36,15 +36,16 @@ namespace SmartMeterAdmin.ViewModel.AuditLog
     }
 
     /// <summary>
-    /// Line CT Ratio / Line PT Ratio old -> new history (AUDIT_LOG se).
+    /// SABHI field edit/update ka old -> new history (AUDIT_LOG se).
     /// </summary>
-    public class RatioAuditHistoryViewModel
+    public class FieldAuditHistoryViewModel
     {
         public long AuditID { get; set; }
         public string TableName { get; set; }
         public string TableLabel { get; set; }
         public string PrimaryKey { get; set; }
         public string ConsumerId { get; set; }
+        public string Operation { get; set; }
         public string ColumnName { get; set; }
         public string ColumnLabel { get; set; }
         public string OldValue { get; set; }
@@ -57,15 +58,30 @@ namespace SmartMeterAdmin.ViewModel.AuditLog
         public int TotalCount { get; set; }
     }
 
-    public class RatioAuditHistoryFilter
+    public class FieldAuditHistoryFilter
     {
         public int? UserID { get; set; }
         public string TableName { get; set; }
+        public string ColumnName { get; set; }
         public string Search { get; set; }
         public DateTime? FromDate { get; set; }
         public DateTime? ToDate { get; set; }
         public int PageNo { get; set; } = 1;
         public int PageSize { get; set; } = 50;
+    }
+
+    public class FieldAuditColumnViewModel
+    {
+        public string ColumnName { get; set; }
+        public string ColumnLabel { get; set; }
+        public int ChangeCount { get; set; }
+    }
+
+    public class FieldAuditTableViewModel
+    {
+        public string TableName { get; set; }
+        public string TableLabel { get; set; }
+        public int ChangeCount { get; set; }
     }
 
     public class UserActivitySummaryViewModel
