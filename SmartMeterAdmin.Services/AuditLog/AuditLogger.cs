@@ -12,6 +12,7 @@ namespace SmartMeterAdmin.Services.AuditLog
     {
         Task LogAsync(UserActivityLogViewModel entry);
         Task<IEnumerable<UserActivityLogViewModel>> GetLogs(UserActivityLogFilter filter);
+        Task<IEnumerable<RatioAuditHistoryViewModel>> GetRatioHistory(RatioAuditHistoryFilter filter);
         Task<IEnumerable<UserActivitySummaryViewModel>> GetSummary(DateTime? fromDate, DateTime? toDate);
         Task<IEnumerable<UserActivityTopUserViewModel>> GetTopUsers(DateTime? fromDate, DateTime? toDate);
         Task PurgeOldLogsAsync();
@@ -71,6 +72,22 @@ namespace SmartMeterAdmin.Services.AuditLog
             parameters.Add("@PageSize", filter.PageSize <= 0 ? 50 : Math.Min(filter.PageSize, 5000));
 
             return await _dapper.ExecuteProcedure<UserActivityLogViewModel>("GET_USER_ACTIVITY_LOGS", parameters);
+        }
+
+        public async Task<IEnumerable<RatioAuditHistoryViewModel>> GetRatioHistory(RatioAuditHistoryFilter filter)
+        {
+            filter ??= new RatioAuditHistoryFilter();
+
+            var parameters = new DynamicParameters();
+            parameters.Add("@UserID", filter.UserID);
+            parameters.Add("@TableName", filter.TableName);
+            parameters.Add("@Search", filter.Search);
+            parameters.Add("@FromDate", filter.FromDate);
+            parameters.Add("@ToDate", filter.ToDate);
+            parameters.Add("@PageNo", filter.PageNo <= 0 ? 1 : filter.PageNo);
+            parameters.Add("@PageSize", filter.PageSize <= 0 ? 50 : Math.Min(filter.PageSize, 5000));
+
+            return await _dapper.ExecuteProcedure<RatioAuditHistoryViewModel>("GET_RATIO_AUDIT_HISTORY", parameters);
         }
 
         public async Task<IEnumerable<UserActivitySummaryViewModel>> GetSummary(DateTime? fromDate, DateTime? toDate)

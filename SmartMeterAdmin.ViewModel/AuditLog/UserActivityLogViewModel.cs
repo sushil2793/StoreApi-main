@@ -35,6 +35,39 @@ namespace SmartMeterAdmin.ViewModel.AuditLog
         public int PageSize { get; set; } = 50;
     }
 
+    /// <summary>
+    /// Line CT Ratio / Line PT Ratio old -> new history (AUDIT_LOG se).
+    /// </summary>
+    public class RatioAuditHistoryViewModel
+    {
+        public long AuditID { get; set; }
+        public string TableName { get; set; }
+        public string TableLabel { get; set; }
+        public string PrimaryKey { get; set; }
+        public string ConsumerId { get; set; }
+        public string ColumnName { get; set; }
+        public string ColumnLabel { get; set; }
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
+        public int? ChangedBy { get; set; }
+        public string UserName { get; set; }
+        public string FullName { get; set; }
+        public string RoleType { get; set; }
+        public DateTime? ChangedDate { get; set; }
+        public int TotalCount { get; set; }
+    }
+
+    public class RatioAuditHistoryFilter
+    {
+        public int? UserID { get; set; }
+        public string TableName { get; set; }
+        public string Search { get; set; }
+        public DateTime? FromDate { get; set; }
+        public DateTime? ToDate { get; set; }
+        public int PageNo { get; set; } = 1;
+        public int PageSize { get; set; } = 50;
+    }
+
     public class UserActivitySummaryViewModel
     {
         public string Action { get; set; }

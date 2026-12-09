@@ -136,6 +136,40 @@ namespace SmartMeterAdmin.Controllers
             }));
         }
 
+        /// <summary>
+        /// Line CT Ratio / Line PT Ratio ka purana -> naya value history (koi bhi user).
+        /// Source: AUDIT_LOG (field-level audit).
+        /// </summary>
+        [HttpGet("GetRatioHistory")]
+        public async Task<IActionResult> GetRatioHistory(int? userId, string tableName, string search,
+            DateTime? fromDate, DateTime? toDate, int pageNo = 1, int pageSize = 50)
+        {
+            if (!await IsAuthorizedAsync())
+                return Ok(_jsonResponseFromat.JsonMessage(false, "Access denied."));
+
+            var filter = new RatioAuditHistoryFilter
+            {
+                UserID = userId > 0 ? userId : null, // 0 = All Users
+                TableName = tableName,
+                Search = search,
+                FromDate = fromDate,
+                ToDate = toDate,
+                PageNo = pageNo,
+                PageSize = pageSize
+            };
+
+            var rows = (await _auditLogger.GetRatioHistory(filter)).ToList();
+            int totalCount = rows.FirstOrDefault()?.TotalCount ?? 0;
+
+            return Ok(_jsonResponseFromat.JsonMessage(true, "Ratio audit history", new
+            {
+                totalCount,
+                pageNo = filter.PageNo,
+                pageSize = filter.PageSize,
+                rows
+            }));
+        }
+
         [HttpGet("GetSummary")]
         public async Task<IActionResult> GetSummary(DateTime? fromDate, DateTime? toDate)
         {
