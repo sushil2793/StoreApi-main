@@ -80,13 +80,15 @@ namespace SmartMeterAdmin.Middleware
                     if (!important) return;
                 }
 
+                var action = ResolveAction(httpMethod, actionName, executed.Result, context);
+
                 var entry = new UserActivityLogViewModel
                 {
                     UserID = userId > 0 ? userId : (int?)null,
                     UserName = isAuthenticated ? GetClaim(http, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name") : TryGetLoginName(context),
                     FullName = isAuthenticated ? GetClaim(http, "Name") : null,
                     RoleType = role,
-                    Action = ResolveAction(httpMethod, actionName, executed.Result, context),
+                    Action = action,
                     Module = controllerName,
                     ActionName = actionName,
                     EntityID = http.Items.ContainsKey(EntityIdItemKey)
@@ -102,12 +104,45 @@ namespace SmartMeterAdmin.Middleware
                     DurationMs = GetDurationMs(http)
                 };
 
+                // EDIT ka old -> new: request ke dauraan AUDIT_LOG me likhe changes
+                // (best-effort - sirf un procs ke liye jo SYSTEM_AUDIT_LOG call karte hain)
+                if (action == "EDIT" && userId > 0)
+                {
+                    try
+                    {
+                        var changes = (await _auditLogger.GetRecentFieldChanges(userId, entry.EntityID)).ToList();
+                        if (changes.Count > 0)
+                        {
+                            entry.OldValue = BuildChangeValuesJson(changes, true);
+                            entry.NewValue = BuildChangeValuesJson(changes, false);
+                        }
+                    }
+                    catch
+                    {
+                        // old/new best-effort - activity log phir bhi save hoga
+                    }
+                }
+
                 await _auditLogger.LogAsync(entry);
             }
             catch
             {
                 // Audit kabhi main flow nahi tootne dega
             }
+        }
+
+        private static string BuildChangeValuesJson(IEnumerable<FieldAuditHistoryViewModel> changes, bool useOldValue)
+        {
+            var list = changes.Select(c => new
+            {
+                table = string.IsNullOrEmpty(c.TableLabel) ? c.TableName : c.TableLabel,
+                entity = c.ConsumerId,
+                field = string.IsNullOrEmpty(c.ColumnLabel) ? c.ColumnName : c.ColumnLabel,
+                value = useOldValue ? c.OldValue : c.NewValue
+            }).ToList();
+
+            var json = JsonConvert.SerializeObject(list);
+            return json.Length > 40000 ? json.Substring(0, 40000) : json;
         }
 
         private static string GetClaim(HttpContext http, string claimType)

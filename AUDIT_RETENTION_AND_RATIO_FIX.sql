@@ -303,7 +303,14 @@ BEGIN
 END
 GO
 
-/* ---------------- 5. GET_USER_ACTIVITY_LOGS: RequestData/UserAgent bhi do ---------------- */
+/* ---------------- 5. GET_USER_ACTIVITY_LOGS: RequestData/UserAgent/OldValue/NewValue bhi do ---------------- */
+IF COL_LENGTH('dbo.UserActivityLog', 'OldValue') IS NULL
+    ALTER TABLE dbo.UserActivityLog ADD OldValue NVARCHAR(MAX) NULL;
+GO
+IF COL_LENGTH('dbo.UserActivityLog', 'NewValue') IS NULL
+    ALTER TABLE dbo.UserActivityLog ADD NewValue NVARCHAR(MAX) NULL;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.GET_USER_ACTIVITY_LOGS
     @UserID   INT          = NULL,
     @Action   VARCHAR(30)  = NULL,
@@ -327,7 +334,7 @@ BEGIN
             ISNULL(NULLIF(l.FullName,''), u.FullName) AS FullName,
             ISNULL(NULLIF(l.RoleType,''), u.RoleType) AS RoleType,
             l.Action, l.Module, l.ActionName, l.EntityID, l.Description,
-            l.RequestData, l.UserAgent,
+            l.RequestData, l.OldValue, l.NewValue, l.UserAgent,
             l.IPAddress, l.StatusCode, l.DurationMs, l.CreatedDate,
             ROW_NUMBER() OVER (ORDER BY l.CreatedDate DESC, l.LogID DESC) AS RowNum,
             COUNT(*) OVER () AS TotalCount
@@ -344,12 +351,14 @@ BEGIN
                           OR l.Description LIKE '%' + @Search + '%'
                           OR l.EntityID LIKE '%' + @Search + '%'
                           OR l.IPAddress LIKE '%' + @Search + '%'
-                          OR l.RequestData LIKE '%' + @Search + '%')
+                          OR l.RequestData LIKE '%' + @Search + '%'
+                          OR l.OldValue LIKE '%' + @Search + '%'
+                          OR l.NewValue LIKE '%' + @Search + '%')
     )
     SELECT
         LogID, UserID, UserName, FullName, RoleType, Action, Module, ActionName,
-        EntityID, Description, RequestData, UserAgent, IPAddress, StatusCode,
-        DurationMs, CreatedDate, TotalCount, RowNum,
+        EntityID, Description, RequestData, OldValue, NewValue, UserAgent, IPAddress,
+        StatusCode, DurationMs, CreatedDate, TotalCount, RowNum,
         CASE WHEN RowNum <= @PageSize THEN 1 ELSE 0 END AS InCurrentPage
     FROM LogData
     WHERE RowNum > (@PageNo - 1) * @PageSize

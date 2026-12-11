@@ -15,6 +15,8 @@ namespace SmartMeterAdmin.ViewModel.AuditLog
         public string EntityID { get; set; }
         public string Description { get; set; }
         public string RequestData { get; set; }
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
         public string UserAgent { get; set; }
         public string IPAddress { get; set; }
         public int? StatusCode { get; set; }

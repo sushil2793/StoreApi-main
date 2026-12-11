@@ -1,3 +1,19 @@
+## Last updated: 11-Dec-2026 - PAGE SIZE "ALL" OPTION (dono audit tabs) + 10-Dec AUDIT WORK KA SERVER DEPLOY - SAB DONE (DB+API+UI USER NE DEPLOY KIYA)
+- REQUIREMENT (user): Activity Logs + Edit/Update History page-size dropdown me "All" option ho to saari rows ek saath aayein (25/50/100/500 ke saath).
+- SQL (AUDIT_LOG_MASTER_SQL_NOTES.sql UPDATED - canonical, prod par yehi run hui): `GET_USER_ACTIVITY_LOGS` me `@PageSize=-1` → `@AllRows BIT` + paging WHERE skip (guards: PageNo<1→1, 0→50, >5000 cap); `GET_FIELD_AUDIT_HISTORY` me `-1` → OFFSET/FETCH ki jagah `Numbered` CTE (ROW_NUMBER) + conditional WHERE (page clamp sirf @PageSize>0 par).
+- API: `AuditLogger.ResolvePageSize(int)` — `-1` pass-through, `<=0`→50, cap 5000; `GetLogs` + `GetFieldHistory` dono me. UI `pageSize=-1` bhejta hai.
+- UI (`D:\WFM software\StoreUI`, git repo NAHI): `audit-log.component.html` dono page-size dropdowns me `<option [ngValue]="-1">All</option>`; `audit-log.component.ts` `totalPages`/`fieldTotalPages` me `pageSize<=0 → 1` (Page 1 of 1). 10-Dec ke Old Value/New Value columns + 09-Dec ka poora Edit/Update History tab bhi isi UI build me server par chala gaya (user ne UI dist deploy ki).
+- LOCAL TEST PASS (11-Dec): master script EXIT=0 (restore ke baad local DB par dobara chalani padi thi); triggers 101; Activity All 26450/26450 (DB) → API `GetLogs?pageSize=-1` rows=total=26451; `GetFieldHistory?pageSize=-1` 1863=1863; pageSize=50 normal (50 rows); ng serve bundle me `ngValue:-1` + Old Value column compile verified.
+- PROD VERIFY PASS (11-Dec, user SSMS output): pehle run me columns MISSING mile (restore/sahi run nahi hua tha) -> temp #a drop + master script dobara F5 -> script internal verify SAB PASS (Old/New nvarchar MAX, 6 procs, params, smoke insert JSON, field history, **AuditTriggerCount 101**, trigger test Users->AUDIT_LOG, **Suppression PASS**); follow-up: SmokeLogRollback=0, UsersRestore=SUPERADMIN, **All 26453/26453**. API + UI dist user ne deploy kiye.
+- DEPLOYED STATUS (11-Dec end): DB ✅ + API ✅ + UI ✅ server par. NOTE: local/server DB restore karna pade to `AUDIT_LOG_MASTER_SQL_NOTES.sql` dobara chalani padegi (columns/triggers/proc wipe ho jate hain). `AUDIT_RETENTION_AND_RATIO_FIX.sql` me purana GET_USER_ACTIVITY_LOGS hai - prod par kabhi dobara mat chalao (All bigad jayega).
+
+## Last updated: 10-Dec-2026 - SAB EDIT/UPDATE KA OLD/NEW AUDIT (AUTO TRIGGERS) - LOCAL TESTED
+- AUDIT_LOG_MASTER_SQL_NOTES.sql ab canonical single script hai (sirf yahi production me run karna): UserActivityLog Old/New columns+procs+field-history + SYSTEM_AUDIT_LOG trigger-mode guard + TR_AUDIT_* AFTER UPDATE triggers sab PK-wale dbo tables par (101 triggers). Trigger mode API connections par (AuditTriggerMode=1, AuditUserID) hi likhta hai; isliye proc-level audit duplicate nahi hota.
+- API code: AuditRequestContext (AsyncLocal) + AuditDbConnectionInterceptor (EF) + Dapper_ORM.OpenConnectionAsync() session-context set. Request middleware UseAuthentication ke baad user id set karta hai (Program.cs).
+- Local verify (2026-12-10): master script 2nd run EXIT=0; trigger count 101 (105 PK tables - 4 excluded audit tables); smoke test Users update => AUDIT_LOG row (ChangedBy=3) + ROLLBACK PASS; SYSTEM_AUDIT_LOG suppression PASS. E2E: Superadmin ne UpdateRemark (ConsumerNewMeterDetails 02680427 PENDING->ACCEPT) kiya => AUDIT_LOG me 3 rows (Remark/UpdatedBy/UpdatedAt old/new, ChangedBy=3) + UserActivityLog Old/New JSON auto-filled; test data cleanup+restore kiya. dotnet build 0 errors (28 pre-existing warnings), API restarted PID 7008 on http://localhost:5102.
+- Production deploy order (DB->API->UI): 1) SSMS me **sirf** AUDIT_LOG_MASTER_SQL_NOTES.sql run (backup result set save). 2) StoreApi publish/deploy+restart. 3) StoreUI build ($env:NODE_OPTIONS='--openssl-legacy-provider'; npm run build) aur dist/SmartMeterInstallation deploy. 4) smoke: koi bhi record edit karo -> AUDIT_LOG me row + Activity Logs me Old/New dikhe.
+- Note: bina-PK 26 tables par trigger nahi (name list handoff me pehle se). AUDIT_RETENTION_AND_RATIO_FIX.sql prod par dobara mat chalao.
+
 # REPLACEMENT METER - PROJECT STATUS (Handoff Notes)
 
 ## PROJECT PATHS (LOCAL DEV) - har session me yahi use karo, dobara mat pucho
@@ -8,6 +24,29 @@
 - LOCAL UI RUN: `cd "D:/WFM software/StoreUI" && npm start` (ng serve, default `http://localhost:4200`; API ki CORS allow list me 4200 hai)
 - LOCAL UI ENV (dev): `apiUrl: http://localhost:5102/api`, `imageUrl` + `meterPhotoUrl: http://localhost:5102` (environment.prod.ts ko chhedna nahi - production URL wahi rahega)
 - LOCAL DB: `Server=localhost;Database=StoreDB;User Id=sushil;Password=Sushil@123` (API `appsettings.json` -> `DevConnection`)
+
+# Last updated: 10-Dec-2026 - AUDIT LOG ME OLD VALUE / NEW VALUE (same table, 2 naye column) - LOCAL E2E TESTED
+- REQUIREMENT (user): Activity Log wali hi table (`dbo.UserActivityLog`) me 2 naye column `OldValue`, `NewValue` add karo - taaki audit row ke saath "old se new me kya change hua" bhi dikhe. Production me ek hi SQL script chahiye + DB->API->UI deploy steps.
+- SQL (SINGLE canonical script repo root): **`AUDIT_LOG_MASTER_SQL_NOTES.sql`** (idempotent - prod par bas yehi ek baar F5):
+  - [0] Pre-deploy backup: existing procs/functions ki definitions result set me (SSMS Results -> File se save karo; rollback ke liye).
+  - [1] `ALTER TABLE dbo.UserActivityLog ADD OldValue/NewValue NVARCHAR(MAX) NULL` (COL_LENGTH guard).
+  - [2] `FIELD_AUDIT_TABLE_LABEL` / `FIELD_AUDIT_COLUMN_LABEL` (CREATE OR ALTER).
+  - [3] `SAVE_USER_ACTIVITY_LOG` - `@OldValue`/`@NewValue` insert (LEFT(...,40000) cap, TRY/CATCH fail-safe same).
+  - [4] `GET_USER_ACTIVITY_LOGS` - dono column return + search.
+  - [5] `GET_RECENT_FIELD_CHANGES @ChangedBy, @LookbackSeconds=120, @EntityID` - `AUDIT_LOG` se usi user ke recent changes (friendly labels ke saath). EntityID mila to PrimaryKey se narrow.
+  - [6-8] `GET_FIELD_AUDIT_HISTORY` / `GET_FIELD_AUDIT_COLUMNS` / `GET_FIELD_AUDIT_TABLES` (Edit/Update History tab ke purane procs bhi isi master me).
+  - [9] Verify block: columns, 6 procs, naye params, insert->read->**ROLLBACK** smoke test, field history sample.
+  - NOTE: intermediate `ACTIVITY_LOG_OLD_NEW_SQL_NOTES.sql` delete kar diya (master me merge). `AUDIT_RETENTION_AND_RATIO_FIX.sql` me bhi GET proc sync hai par us bade file ko dobara run karne ki zaroorat nahi.
+- API: `UserActivityLogViewModel` me `OldValue`/`NewValue`; `AuditLogger.LogAsync` params pass; `IAuditLogger.GetRecentFieldChanges(userId, entityId)`; `AuditLogActionFilter` - sirf `EDIT` action par (auth user) recent 120s ke changes uthata hai aur per-field JSON store karta hai: `[{"table":"DT New Meter","entity":"...","field":"Line CT Ratio","value":"100/5A"}]` (Old aur New alag columns). Best-effort try/catch - fail ho to activity log phir bhi save hota hai.
+- UI (`D:\WFM software\StoreUI`): Activity Logs grid me `Old Value` / `New Value` columns (`audit-log.component.ts`, tooltip ke saath).
+- LOCAL TEST PASS (10-Dec, full E2E):
+  - SQL: master script do baar chalaya (EXIT=0 dono baar) - columns `nvarchar(max)`, 6 procs, params sahi, smoke insert ROLLBACK (koi verify row nahi bachi).
+  - API build 0 errors (28 pre-existing warnings). Local API stop -> build -> naya exe start (port 5102).
+  - E2E: Superadmin login (user 3) OK; test ke liye `AUDIT_LOG` me fake row (`ID : TESTOLDNEW01`, LINECTRATIO 100/5A -> 600/5A) insert; `PUT /api/Store/UpdateRemark` (EDIT action) call; filter ne `UserActivityLog` row me OldValue/NewValue JSON sahi bhara (`DT New Meter` / `Line CT Ratio` labels ke saath); `GET /api/AuditLog/GetLogs?search=TESTOLDNEW01` me dono fields JSON me aaye; cleanup ke baad test rows 0.
+  - Regressions: `GetFieldHistory` total=1863, `GetTableOptions`=4, `GetLogs` total=26304 - sab 200/success.
+  - UI: `npm run build` (`NODE_OPTIONS=--openssl-legacy-provider`) success - `dist/SmartMeterInstallation` updated.
+- LIMITATION: old/new sirf un edit endpoints ke liye bharega jinke SQL procs `SYSTEM_AUDIT_LOG` call karte hain (Feeder/DTC/DT meter update, Bulk line ratios, HTC details). Baaki update paths (EF Core user/master, delete) ke liye NULL rahega. DELETE ke liye AUDIT_LOG me old/new hota hi nahi.
+- PROD DEPLOY STEPS (user): (1) DB: SSMS -> StoreDB -> `AUDIT_LOG_MASTER_SQL_NOTES.sql` F5 (section 0 result save karo pehle); verify section ke 6 procs/2 columns check karo. (2) API: Release publish -> IIS site par DLLs copy (`appsettings.json` overwrite mat karo) -> app pool recycle. (3) UI: `NODE_OPTIONS=--openssl-legacy-provider npm run build` -> `dist/SmartMeterInstallation` contents IIS UI folder me copy. (4) Verify: login -> koi DT/DTC/Feeder meter edit -> Audit Logs -> Activity tab me Old Value/New Value columns; Edit/Update History tab bhi pehle jaisa chale.
 
 # Last updated: 09-Dec-2026 (night) - GetAllSurveyMeterRender 500 ERROR (FETCH 0 ROWS) FIX (LOCAL TESTED)
 - USER REPORT: Contractor login (`vaibhavsahumz@gmail.com`, user 36) ke baad Swagger se `POST /api/Survey/GetAllSurveyMeterRender` body `{"length":0,"searchColumn":"NewConsumerId","searchValue":"1000000001","roleType":"string","fromDate":...,"toDate":...}` par error.
@@ -2139,3 +2178,4 @@ kar do + SQL do; (3) batao ye automatic hota hai ya nahi (pehle user ne manually
 ### G. GIT
 - Is session ka commit: NSC feature code (`Program.cs` DI + Hangfire recurring, `appsettings.json` `NscSyncCron`, naye `NewServiceConnection` service/viewmodel/controller), nayi SQL notes files, deploy notes aur ye handoff notes.
 - Source nahi hain isliye commit me nahi: `new service connection/*.xlsx` (user ke sample data, untracked) aur `SmartMeterAdmin/wwwroot/NewServiceConnection/*.jpeg` (test uploads, `.gitignore` me add kiye). `*.binlog` bhi ab ignore hai.
+

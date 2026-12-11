@@ -12,6 +12,7 @@ namespace SmartMeterAdmin.Services.AuditLog
     {
         Task LogAsync(UserActivityLogViewModel entry);
         Task<IEnumerable<UserActivityLogViewModel>> GetLogs(UserActivityLogFilter filter);
+        Task<IEnumerable<FieldAuditHistoryViewModel>> GetRecentFieldChanges(int userId, string entityId);
         Task<IEnumerable<FieldAuditHistoryViewModel>> GetFieldHistory(FieldAuditHistoryFilter filter);
         Task<IEnumerable<FieldAuditColumnViewModel>> GetFieldOptions(string tableName);
         Task<IEnumerable<FieldAuditTableViewModel>> GetTableOptions();
@@ -44,6 +45,8 @@ namespace SmartMeterAdmin.Services.AuditLog
             parameters.Add("@EntityID", Truncate(entry.EntityID, 50));
             parameters.Add("@Description", Truncate(entry.Description, 500));
             parameters.Add("@RequestData", entry.RequestData);
+            parameters.Add("@OldValue", entry.OldValue);
+            parameters.Add("@NewValue", entry.NewValue);
             parameters.Add("@IPAddress", Truncate(entry.IPAddress, 50));
             parameters.Add("@UserAgent", Truncate(entry.UserAgent, 300));
             parameters.Add("@StatusCode", entry.StatusCode);
@@ -71,9 +74,21 @@ namespace SmartMeterAdmin.Services.AuditLog
             parameters.Add("@ToDate", filter.ToDate);
             parameters.Add("@Search", filter.Search);
             parameters.Add("@PageNo", filter.PageNo <= 0 ? 1 : filter.PageNo);
-            parameters.Add("@PageSize", filter.PageSize <= 0 ? 50 : Math.Min(filter.PageSize, 5000));
+            parameters.Add("@PageSize", ResolvePageSize(filter.PageSize));
 
             return await _dapper.ExecuteProcedure<UserActivityLogViewModel>("GET_USER_ACTIVITY_LOGS", parameters);
+        }
+
+        public async Task<IEnumerable<FieldAuditHistoryViewModel>> GetRecentFieldChanges(int userId, string entityId)
+        {
+            if (userId <= 0) return Array.Empty<FieldAuditHistoryViewModel>();
+
+            var parameters = new DynamicParameters();
+            parameters.Add("@ChangedBy", userId);
+            parameters.Add("@LookbackSeconds", 120);
+            parameters.Add("@EntityID", Truncate(entityId, 50));
+
+            return await _dapper.ExecuteProcedure<FieldAuditHistoryViewModel>("GET_RECENT_FIELD_CHANGES", parameters);
         }
 
         public async Task<IEnumerable<FieldAuditHistoryViewModel>> GetFieldHistory(FieldAuditHistoryFilter filter)
@@ -88,7 +103,7 @@ namespace SmartMeterAdmin.Services.AuditLog
             parameters.Add("@FromDate", filter.FromDate);
             parameters.Add("@ToDate", filter.ToDate);
             parameters.Add("@PageNo", filter.PageNo <= 0 ? 1 : filter.PageNo);
-            parameters.Add("@PageSize", filter.PageSize <= 0 ? 50 : Math.Min(filter.PageSize, 5000));
+            parameters.Add("@PageSize", ResolvePageSize(filter.PageSize));
 
             return await _dapper.ExecuteProcedure<FieldAuditHistoryViewModel>("GET_FIELD_AUDIT_HISTORY", parameters);
         }
@@ -138,6 +153,14 @@ namespace SmartMeterAdmin.Services.AuditLog
         {
             if (string.IsNullOrEmpty(value)) return value;
             return value.Length <= maxLength ? value : value.Substring(0, maxLength);
+        }
+
+        // -1 = All rows (UI "All" option); 0/negative-default = 50; cap 5000.
+        private static int ResolvePageSize(int pageSize)
+        {
+            if (pageSize == -1) return -1;
+            if (pageSize <= 0) return 50;
+            return Math.Min(pageSize, 5000);
         }
     }
 }

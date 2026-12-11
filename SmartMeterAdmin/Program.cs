@@ -118,7 +118,8 @@ builder.Services.AddScoped<ISurvey, SurveyService>();
 // Configure database context
 builder.Services.AddDbContext<SmartMeterContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DevConnection"),
-    providerOptions => providerOptions.EnableRetryOnFailure()));
+    providerOptions => providerOptions.EnableRetryOnFailure())
+    .AddInterceptors(new AuditDbConnectionInterceptor()));
 
 // Configure CORS
 string[] urls = builder.Configuration.GetSection("AllowSpecificOrigins").Get<string[]>();
@@ -193,6 +194,15 @@ app.UseStaticFiles();    //Serve files from wwwroot
 // Authentication and Authorization middleware
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Audit: current user id SQL connection tak pahunchao (DB triggers ChangedBy bharte hain)
+app.Use(async (context, next) =>
+{
+    AuditRequestContext.UserId = context.User?.Identity?.IsAuthenticated == true
+        ? context.User.Identity.GetUserId()
+        : 0;
+    await next();
+});
 
 // Map controllers
 app.MapControllers();
